@@ -31,7 +31,8 @@
 | TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | PSC=71、ARR=999；改占空比肉眼可见变亮变暗 |
 | PA4 蜂鸣器脚（初始高 = 不响） | ✅ 配置 | `main.c` 中 `HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET)` |
 | PB0/PB1 EXTI0/1（上拉 + 下降沿） | ✅ 配置 | `stm32f1xx_it.c` 已有 `EXTI0/EXTI1_IRQHandler`；**回调未写** |
-| `BSP/ DRV/ APP/` 三层目录 | ⬜ 未建 | 下一步就建 |
+| `BSP/` 板级引脚表 | 🟡 骨架已建 | `Inc/bsp_board.h` + `Src/bsp_board.c`；`CMakeLists.txt` 待阶段 1 |
+| `BSP/ DRV/ APP/` 其余目录 | ⬜ 未建 | 下一步就建 |
 | 应用层（闭环/显示/上报） | ⬜ 未开始 | — |
 | git 仓库 | ✅ | 本文件与 `.gitignore` 同批入库 |
 
@@ -80,14 +81,14 @@
 
 ---
 
-## 三、目标目录结构（待落地）
+## 三、目标目录结构（BSP 骨架已落地）
 
 依赖单向：`APP → DRV → BSP → HAL`，`Core/` 不动。
 
 ```
 LuxLamp_F103/
 ├─ Core/          CubeMX 生成，不手改
-├─ BSP/           板级：引脚怎么接      bsp_gpio.c  bsp_usart.c
+├─ BSP/           板级：引脚怎么接      bsp_board.c  bsp_gpio.c  bsp_usart.c
 ├─ DRV/           器件：协议怎么走      drv_pwm_led.c  drv_key.c  drv_oled.c  drv_buzzer.c
 ├─ APP/           应用：业务怎么串      app_sensor.c  app_dimmer.c  app_ui.c  app_log.c
 │                                       single_instance.c  hal_callback.c
@@ -100,6 +101,14 @@ LuxLamp_F103/
 `app_sensor.c`、`single_instance.c`、`hal_callback.c`（加 EXTI 回调）。
 改造：`drv_led.c` → `drv_pwm_led.c`（On/Off 换成 0~1000 占空比）。
 新建：`drv_key.c`（20 ms 消抖状态机）、`app_dimmer.c`（纯逻辑闭环，不依赖 HAL）。
+
+**板级引脚表已建**：`BSP/Inc/bsp_board.h` + `BSP/Src/bsp_board.c`（项目 1 缺的那块，这次补上）。
+它只做"描述"，不做初始化：
+- 全项目只有 `bsp_board.c` 的表里允许出现 `GPIOA` / `GPIO_PIN_x` 字面量；
+  DRV/APP 一律用 `Board_Port(BOARD_SIG_xxx)` / `Board_PinOf(...)` 取脚。
+- 初始化仍由 CubeMX 生成在 `main.c` / `stm32f1xx_hal_msp.c`，**改引脚时这两处必须同步改**。
+- 加一个信号 = `Board_Signal` 枚举加一行 + `g_board_pins[]` 加一行（`[BOARD_SIG_xxx] =` 下标对齐）。
+- `Board_SelfCheck()` 在 `main()` 里调一次即可查出"两只信号抢同一只脚"或漏填表项。
 
 ---
 
@@ -175,7 +184,8 @@ CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC �
    比 SysTick（15）高；ISR 必须极短。
 3. ⬜ `I2C1` 用了 DMA 发送，与项目 1 的阻塞写法不同；整帧刷新要确认 `HAL_I2C_Master_Transmit_DMA`
    的 `HAL_BUSY` 处理，必要时加 `hi2c1.State` 检查。
-4. ⬜ 建 `BSP/DRV/APP` 目录与三个 `CMakeLists.txt`（照抄项目 1）。
+4. 🟡 建 `BSP/DRV/APP` 目录与三个 `CMakeLists.txt`（照抄项目 1）。
+   `BSP/Inc/bsp_board.h`、`BSP/Src/bsp_board.c` 已建，**还差 `BSP/CMakeLists.txt` 与 DRV/APP**。
 
 **坑（本项目的）**
 
