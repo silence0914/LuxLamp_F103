@@ -24,18 +24,18 @@
  * 用 [BOARD_SIG_xxx] 指定下标，所以顺序改了也不会错位。
  * ============================================================ */
 typedef enum {
-    BOARD_SIG_LED_PWM = 0,  /* PA0   TIM2_CH1，1 kHz PWM 输出 */
-    BOARD_SIG_LIGHT_ADC,    /* PA1   ADC1_IN1，光敏模块 AO */
-    BOARD_SIG_POT_ADC,      /* PA2   ADC1_IN2，B5K 电位器抽头 */
-    BOARD_SIG_KEY_MODE,     /* PB0   EXTI0，模式键，按下接 GND */
-    BOARD_SIG_KEY_LEVEL,    /* PB1   EXTI1，亮度 +/- 键 */
-    BOARD_SIG_BUZZER,       /* PA4   有源蜂鸣器，低电平响 */
-    BOARD_SIG_OLED_SCL,     /* PB6   I2C1_SCL */
-    BOARD_SIG_OLED_SDA,     /* PB7   I2C1_SDA */
-    BOARD_SIG_UART_TX,      /* PA9   USART1_TX → CH340 */
-    BOARD_SIG_UART_RX,      /* PA10  USART1_RX ← CH340 */
+    BOARD_SIG_LED_PWM = 0, /* PA0   TIM2_CH1，1 kHz PWM 输出 */
+    BOARD_SIG_LIGHT_ADC,   /* PA1   ADC1_IN1，光敏模块 AO */
+    BOARD_SIG_POT_ADC,     /* PA2   ADC1_IN2，B5K 电位器抽头 */
+    BOARD_SIG_KEY_MODE,    /* PB0   EXTI0，模式键，按下接 GND */
+    BOARD_SIG_KEY_LEVEL,   /* PB1   EXTI1，亮度 +/- 键 */
+    BOARD_SIG_BUZZER,      /* PA4   有源蜂鸣器，低电平响 */
+    BOARD_SIG_OLED_SCL,    /* PB6   I2C1_SCL */
+    BOARD_SIG_OLED_SDA,    /* PB7   I2C1_SDA */
+    BOARD_SIG_UART_TX,     /* PA9   USART1_TX → CH340 */
+    BOARD_SIG_UART_RX,     /* PA10  USART1_RX ← CH340 */
 
-    BOARD_SIG_COUNT         /* 必须永远是最后一个，表的大小靠它 */
+    BOARD_SIG_COUNT /* 必须永远是最后一个，表的大小靠它 */
 } Board_Signal;
 
 /* ============================================================
@@ -61,10 +61,10 @@ typedef enum {
  * 这一点由下面的指定初始化（[BOARD_SIG_xxx] = ...）保证。
  * ============================================================ */
 typedef struct {
-    GPIO_TypeDef *port;
+    GPIO_TypeDef* port;
     uint16_t pin;
     Board_Func func;
-    const char *name; /* 调试打印用，建议带上"引脚/外设" */
+    const char* name; /* 调试打印用，建议带上"引脚/外设" */
 } Board_PinDef;
 
 /* 表本体在 bsp_board.c 里；这里是声明 */
@@ -73,11 +73,11 @@ extern const Board_PinDef g_board_pins[BOARD_SIG_COUNT];
 /* ============================================================
  * 四、访问函数（static inline：和宏一样零开销，但有类型检查）
  * ============================================================ */
-static inline const Board_PinDef *Board_Def(Board_Signal sig) {
+static inline const Board_PinDef* Board_Def(Board_Signal sig) {
     return &g_board_pins[sig];
 }
 
-static inline GPIO_TypeDef *Board_Port(Board_Signal sig) {
+static inline GPIO_TypeDef* Board_Port(Board_Signal sig) {
     return g_board_pins[sig].port;
 }
 
@@ -89,12 +89,12 @@ static inline Board_Func Board_FuncOf(Board_Signal sig) {
     return g_board_pins[sig].func;
 }
 
-static inline const char *Board_Name(Board_Signal sig) {
+static inline const char* Board_Name(Board_Signal sig) {
     return g_board_pins[sig].name;
 }
 
 /* 信号名 → 枚举（调试/配置表用；找不到返回 BOARD_SIG_COUNT） */
-Board_Signal Board_SigFromName(const char *name);
+Board_Signal Board_SigFromName(const char* name);
 
 /* ============================================================
  * 五、板级常量
