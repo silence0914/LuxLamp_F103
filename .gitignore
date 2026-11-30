@@ -1,0 +1,61 @@
+# ============================================================
+#  LuxLamp_F103  .gitignore
+#  原则：只保留"重建工程必需"的文件——源码、.ioc、链接脚本、
+#        CMake 构建脚本、HAL 驱动源码。
+#        构建产物、CubeMX 缓存、IDE 个人配置一律忽略。
+# ============================================================
+
+# ---------- CMake / Ninja 构建产物 ----------
+build/
+cmake-build-*/
+out/
+Debug/
+Release/
+RelWithDebInfo/
+MinSizeRel/
+
+# ---------- 编译中间文件 ----------
+*.o
+*.obj
+*.d
+*.su
+*.elf
+*.axf
+*.hex
+*.bin
+*.map
+*.lst
+*.s19
+*.crf
+*.dep
+*.lnp
+*.htm
+*.sbr
+*.i
+
+# ---------- 烧录/调试日志 ----------
+JLinkLog.txt
+JLinkSettings.ini
+
+# ---------- CMSIS 预编译数学库（约 32MB，本项目不用 DSP） ----------
+# 需要 DSP 时从 CubeMX 固件包重新获取即可
+Drivers/CMSIS/Lib/
+
+# ---------- CubeMX 自动生成的缓存 ----------
+# 注意：.ioc 是工程唯一真相，必须提交，别加进来
+.mxproject
+
+# ---------- IDE / 编辑器个人配置 ----------
+.idea/
+.vscode/
+CMakeUserPresets.json
+*.code-workspace
+*.swp
+*.swo
+*~
+
+# ---------- 操作系统杂项 ----------
+Thumbs.db
+desktop.ini
+.DS_Store
+$RECYCLE.BIN/

@@ -1,0 +1,194 @@
+# LuxLamp · 光控 PWM 调光台灯 — 项目规划
+
+> 建立日期：2026-11-30　｜　最后更新：2026-11-30
+> 上游文档：`..\PROJECT_02_KICKOFF.md`（引脚与阶段已定）、`..\PROJECT_01_EnvMeter_归档.md`（架构与踩坑）
+> 工程目录：`D:\APP\Ai\workspace\stm32\LuxLamp_F103`
+> 本文件是**滚动更新的活文档**：每完成一项就改状态，每踩一个坑就追加到 §六。
+
+---
+
+## 零、接手必读 · 现状快照
+
+环境事实（改代码前先认这些）：
+
+- CubeMX **6.15.0**，固件包 **STM32Cube FW_F1 V1.8.7**，工具链 **CMake**，芯片 **STM32F103C8T6**。
+- **`CoupleFile = false`**：CubeMX 不生成 `gpio.c / usart.c / adc.c / tim.c`，
+  所有 `MX_xxx_Init()` 都在 `Core/Src/main.c`，引脚复用配置在 `Core/Src/stm32f1xx_hal_msp.c`。
+  看配置去这两个文件，不要去找不存在的 `tim.c`。
+- `NoMain = false`（正常），`.ioc` 已入库，业务代码一律写 `USER CODE` 区。
+- 编译走 **CLion**；沙箱里 `cmake --build` 会假死（归档 §8.1）。
+
+已完成 / 未完成：
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| 时钟 72 MHz（HSE 8M × PLL9） | ✅ | 已生成并运行正常 |
+| SWD 调试口、NVIC Group 4 | ✅ | `NVIC.PriorityGroup=NVIC_PRIORITYGROUP_4` |
+| `System Wake-Up` 关闭（PA0 不被 WKUP 占） | ✅ | `.ioc` 中 PA0 是 `S_TIM2_CH1_ETR` |
+| USART1 115200 + DMA1_Ch4 | ✅ 配置 | 驱动未写 |
+| I2C1 100 kHz + DMA1_Ch6（TX） | ✅ 配置 | 驱动未写，注意本项目 I2C 走 DMA，比项目 1 多一层状态机 |
+| ADC1 IN1/IN2 扫描 + 单次 + DMA1_Ch1 | ✅ 配置 | 驱动未写；**采样时间不一致，见 §六 待办 1** |
+| TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | PSC=71、ARR=999；改占空比肉眼可见变亮变暗 |
+| PA4 蜂鸣器脚（初始高 = 不响） | ✅ 配置 | `main.c` 中 `HAL_GPIO_WritePin(GPIOA, GPIO_PIN_4, GPIO_PIN_SET)` |
+| PB0/PB1 EXTI0/1（上拉 + 下降沿） | ✅ 配置 | `stm32f1xx_it.c` 已有 `EXTI0/EXTI1_IRQHandler`；**回调未写** |
+| `BSP/ DRV/ APP/` 三层目录 | ⬜ 未建 | 下一步就建 |
+| 应用层（闭环/显示/上报） | ⬜ 未开始 | — |
+| git 仓库 | ✅ | 本文件与 `.gitignore` 同批入库 |
+
+> 当前 `main.c` 的 `USER CODE 2` 和 `while(1)` 都是空的：验证 PWM 的临时代码已清掉，
+> 是干净的起点，不欠任何临时补丁。
+
+---
+
+## 一、目标与验收标准
+
+**一句话**：光敏测环境照度 → 自动调 LED 亮度，让桌面照度维持在设定值；也能手动调、也能关。
+
+**学习目标（比功能重要）**：吃透 **TIM PWM** 和 **EXTI 外部中断**。
+项目 1 已练过 ADC/I2C/UART/DMA，这里不堆器件，只加这两个外设。
+
+验收标准（沿用 KICKOFF §六）：
+
+| # | 验收项 | 判定 |
+|---|---|---|
+| 1 | 上电 LED 亮，占空比可调 | 手动模式按 +/− 肉眼可见变亮变暗 |
+| 2 | 遮住光敏 LED 自动变亮；手电照自动变暗 | 自动模式闭环生效 |
+| 3 | OLED 显示照度 / 占空比 / 模式 | 三行数字实时刷新 |
+| 4 | 串口每秒一帧，与 OLED 一致 | 串口助手 |
+| 5 | 按键不抖、不连击 | 按一次只跳一档 |
+| 6 | 模式切换有蜂鸣器反馈 | 响一声 |
+| 7 | 连续 30 分钟不死机、不闪屏 | 挂机 |
+
+---
+
+## 二、硬件与引脚（以此为准）
+
+| 功能 | 引脚 | 外设 | 备注 |
+|---|---|---|---|
+| LED PWM | **PA0** | TIM2_CH1 | `AF_PP`；PSC=71, ARR=999 → 1 kHz；占空比 0~1000 千分比 |
+| 光敏 AO | **PA1** | ADC1_IN1 | rank 1 |
+| 电位器 | **PA2** | ADC1_IN2 | rank 2，手动亮度旋钮（可选） |
+| 按键 1（模式） | **PB0** | EXTI0 | 内部上拉，按下接 GND，下降沿 |
+| 按键 2（亮度 +/−） | **PB1** | EXTI1 | 同上 |
+| 蜂鸣器 | **PA4** | GPIO 输出 | 低电平触发，初始 High |
+| OLED | **PB6 / PB7** | I2C1 | 地址 0x78 |
+| 串口 | **PA9 / PA10** | USART1 | 115200 8N1 → CH340 |
+| 调试 | PA13 / PA14 | SWD | — |
+
+**LED 接法（已验证）**：`PA0 → 220Ω → LED 阳极 → LED 阴极 → GND`，**必须红/黄 LED**。
+白光 Vf 3.0~3.2 V，3.3 V 供电没有余量，几乎不亮。
+
+---
+
+## 三、目标目录结构（待落地）
+
+依赖单向：`APP → DRV → BSP → HAL`，`Core/` 不动。
+
+```
+LuxLamp_F103/
+├─ Core/          CubeMX 生成，不手改
+├─ BSP/           板级：引脚怎么接      bsp_gpio.c  bsp_usart.c
+├─ DRV/           器件：协议怎么走      drv_pwm_led.c  drv_key.c  drv_oled.c  drv_buzzer.c
+├─ APP/           应用：业务怎么串      app_sensor.c  app_dimmer.c  app_ui.c  app_log.c
+│                                       single_instance.c  hal_callback.c
+└─ 文档  PROJECT_PLAN.md  README.md  BUILD_NOTES.md
+```
+
+三层都用 **CMake `OBJECT` 库**（不是 `STATIC`），否则只被中断向量表引用的函数会被链接器丢掉。
+
+从项目 1 直接搬：`bsp_gpio.c/.h`、`bsp_usart.c/.h`、`drv_oled.c/.h`、`drv_buzzer.c/.h`、
+`app_sensor.c`、`single_instance.c`、`hal_callback.c`（加 EXTI 回调）。
+改造：`drv_led.c` → `drv_pwm_led.c`（On/Off 换成 0~1000 占空比）。
+新建：`drv_key.c`（20 ms 消抖状态机）、`app_dimmer.c`（纯逻辑闭环，不依赖 HAL）。
+
+---
+
+## 四、阶段路线
+
+原则：**总线级一次定死，业务级分阶段加**。每个阶段做完先自测，再进下一阶段。
+
+### 阶段 0 · 底座 ✅
+CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USART1、关 WKUP。
+**判据**：能下载、能跑、`SystemClock_Config()` 不卡 `Error_Handler()`。→ 已达成。
+
+### 阶段 1 · OLED 显示 ✅ 配置 / ⬜ 驱动
+CubeMX 已配好 I2C1 100 kHz。
+待做：搬 `drv_oled.c`，在 `USER CODE 2` 里初始化并打一行字。
+**判据**：OLED 显示 "LuxLamp OK"，不闪、不复位。
+⚠️ 本项目 I2C 带 DMA1_Ch6，若出现定格，先查 `hi2c1.ErrorCode`，再按归档 §8.3 的
+`HAL_I2C_DeInit()` + `MX_I2C1_Init()` 兜底；**根因大概率还是杜邦线**。
+
+### 阶段 2 · 采样 ✅ 配置 / ⬜ 驱动
+CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC 已开。
+待做：搬 `app_sensor.c`，100 ms 一轮，8 点滑动平均。
+**判据**：串口打印原始 ADC 值，遮光/照手电数值明显变化。
+⚠️ 先修 `main.c:205` 的采样时间（见 §六 待办 1）。
+
+### 阶段 3 · 新外设（本项目重点）
+- **3.1 TIM2 PWM** ✅ 已验证：`HAL_TIM_PWM_Start()` 只调一次，之后只 `__HAL_TIM_SET_COMPARE()`。
+  待做：封装成 `drv_pwm_led.c`，对外 `PwmLed_SetDuty(0~1000)`。
+- **3.2 EXTI 按键** ⬜ 配置已完成，代码待写。
+  `hal_callback.c` 里重写弱函数 `HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)`，**只置标志**；
+  主循环用 `HAL_GetTick()` 判电平稳定 20 ms 才认（KICKOFF 坑 3）。
+  **判据**：按一次 PB0，串口只打印一行 "key1"；长按不连发。
+  ⚠️ ISR 里严禁 `HAL_Delay` / `printf`（归档 §8.2）。
+- **3.3 蜂鸣器** ✅ 配置：`drv_buzzer.c` 搬过来即可。
+
+### 阶段 4 · 应用层
+1. **4.1 手动调光**：`drv_key` 输出"短按/长按"事件 → 占空比 ±50（5%），夹在 0~1000。
+2. **4.2 模式机**：`AUTO → MANUAL → OFF` 三态，PB0 切换，切换时蜂鸣器响一声。
+3. **4.3 自动闭环**：`app_dimmer.c` 纯逻辑，输入 `(目标照度, 实测照度, 当前占空比)`，
+   输出新占空比。**先做比例控制**：`duty += Kp * (target - measured)`，
+   限幅 `0~1000`、单步限幅（如 ±30/轮）、死区（±20 ADC 码）防止抖振。
+   **判据**：遮光 1~2 s 内 LED 变亮并稳定；手电照后变暗并稳定，不振荡。
+4. **4.4 显示与上报**：OLED 三行（照度 / 占空比 / 模式），串口 1 Hz 一帧。
+   浮点打印一律定点整数（nano.specs 不支持 `%f`，归档 §三）。
+
+### 阶段 5 · 验收与复盘
+按 §一 的 7 项逐条过；挂机 30 分钟；补 `README.md` / `BUILD_NOTES.md`；打 tag。
+
+---
+
+## 五、关键技术决策
+
+| 决策 | 选择 | 理由 |
+|---|---|---|
+| PWM 频率 | 1 kHz（PSC 71 / ARR 999） | 人眼无闪烁；千分比占空比直观 |
+| 占空比表示 | 0~1000 整数 | 避免浮点；`CCR/1000` 直接可读 |
+| 启动方式 | `HAL_TIM_PWM_Start` 一次 | 反复 Stop/Start 会打断输出，且多一次状态机 |
+| 按键消抖 | ISR 置标志 + 主循环 20 ms 电平确认 | ISR 里不能延时，归档已有教训 |
+| 调光闭环 | 比例控制 + 死区 + 单步限幅 | 纯整数、无 libm、易在 PC 上单测 |
+| 代码分层 | APP/DRV/BSP，OBJECT 库 | 换板只改 BSP；`STATIC` 会丢中断里的函数 |
+
+---
+
+## 六、待办与已知坑
+
+**待办**
+
+1. ⬜ **ADC 两通道采样时间不一致**：`main.c:196` 是 `ADC_SAMPLETIME_55CYCLES_5`，
+   `main.c:205` 还是 `13CYCLES_5`。光敏分压源阻抗约 5 kΩ，13.5 cycles 上限约 1.7 kΩ，
+   读数会偏低且随温度飘。**在 CubeMX 里把两路都设 55.5 cycles 再生成一次**。
+2. ⬜ EXTI 优先级目前是 3（KICKOFF 写的是 8 左右）。3 可用，但要知道它比 DMA 通道（0）低、
+   比 SysTick（15）高；ISR 必须极短。
+3. ⬜ `I2C1` 用了 DMA 发送，与项目 1 的阻塞写法不同；整帧刷新要确认 `HAL_I2C_Master_Transmit_DMA`
+   的 `HAL_BUSY` 处理，必要时加 `hi2c1.State` 检查。
+4. ⬜ 建 `BSP/DRV/APP` 目录与三个 `CMakeLists.txt`（照抄项目 1）。
+
+**坑（本项目的）**
+
+- PA0 是 WKUP：CubeMX 里勾了 `System Wake-Up` 就配不了 TIM2_CH1，会显示粉红色冲突。
+  本项目已关闭，**以后重新生成别勾回去**。
+- 改占空比只改 `CCR`，不要改 `ARR`；`AutoReloadPreload` 已 Enable，改 ARR 也要等一个更新事件。
+- 白光 LED 点不亮，用红/黄。
+- 蜂鸣器低电平触发，PA4 初始必须 High，否则上电就响。
+
+---
+
+## 七、Git 规范
+
+- 首提交：`init: CubeMX 生成工程 + .gitignore + 项目规划`
+- 之后用序号前缀：`1. 阶段1 OLED驱动` → `2. 阶段2 ADC采样` → …
+- 里程碑打 tag：`v0.1.0`（显示通）、`v0.2.0`（手动调光）、`v0.3.0`（闭环+验收）。
+- `.ioc` **必须入库**；`build/`、`*.hex/*.elf/*.map`、`.mxproject`、`.idea/` 已忽略。
+- 每次重新生成 CubeMX 前先提交一次，否则生成差异和手改代码混在一起没法看。
