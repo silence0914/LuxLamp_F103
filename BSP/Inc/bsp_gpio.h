@@ -12,12 +12,11 @@ typedef struct BSP_GpioPin {
     uint16_t GPIO_pin;
 } BSP_GpioPin;
 
-void BSP_GpioPin_Init(BSP_GpioPin* this, GPIO_TypeDef* GPIOx, GPIO_InitTypeDef* init_struct);
-// CubeMX 已经初始化过;  这只设置BSP_GpioPin;
-void BSP_GpioPin_InitOnly(BSP_GpioPin* this, GPIO_TypeDef* GPIOx, uint16_t GPIO_pin);
+// 默认所有功能都在 CubeMx 设置好了初始化;  不在额外调用相关方法;
+void BSP_GpioPin_Init(BSP_GpioPin* this, GPIO_TypeDef* GPIOx, uint16_t GPIO_pin);
 void BSP_GpioPin_Set(BSP_GpioPin* this);
 void BSP_GpioPin_Reset(BSP_GpioPin* this);
-void BSP_GpioPin_SetPin(BSP_GpioPin* this, GPIO_PinState state);
+void BSP_GpioPin_WritePin(BSP_GpioPin* this, GPIO_PinState state);
 void BSP_GpioPin_Reverse(BSP_GpioPin* this);
 GPIO_PinState BSP_GpioPin_GetPin(BSP_GpioPin* this);
 

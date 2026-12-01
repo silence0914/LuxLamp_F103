@@ -107,7 +107,7 @@ int main(void) {
     /* USER CODE BEGIN 2 */
 
     /* USER CODE END 2 */
-    
+
     /* Infinite loop */
     /* USER CODE BEGIN WHILE */
     while (1) {
@@ -202,7 +202,6 @@ static void MX_ADC1_Init(void) {
     */
     sConfig.Channel = ADC_CHANNEL_2;
     sConfig.Rank = ADC_REGULAR_RANK_2;
-    sConfig.SamplingTime = ADC_SAMPLETIME_13CYCLES_5;
     if (HAL_ADC_ConfigChannel(&hadc1, &sConfig) != HAL_OK) {
         Error_Handler();
     }

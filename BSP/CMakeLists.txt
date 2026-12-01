@@ -13,6 +13,9 @@
 # 这样 build 目录里的旧文件不会悄悄混进来。
 set(BSP_SOURCES
         Src/bsp_board.c
+        Src/bsp_gpio.c
+        Src/bsp_usart.c
+        Src/bsp_i2c.c
 )
 
 # 头文件目录：其它层写 #include "bsp_board.h" 靠它找到
