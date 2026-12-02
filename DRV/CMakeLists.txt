@@ -3,6 +3,8 @@ set(DRV_SOURCES
         Src/drv_oled.c
         Src/drv_buzzer.c
         Src/drv_led.c
+        Src/drv_button.c
+        Inc/drv_button.h
 )
 
 # 头文件目录：其它层 #include "bsp_led.h" 靠它找到文件

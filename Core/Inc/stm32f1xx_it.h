@@ -59,7 +59,6 @@ void EXTI0_IRQHandler(void);
 void EXTI1_IRQHandler(void);
 void DMA1_Channel1_IRQHandler(void);
 void DMA1_Channel4_IRQHandler(void);
-void DMA1_Channel6_IRQHandler(void);
 void USART1_IRQHandler(void);
 /* USER CODE BEGIN EFP */
 

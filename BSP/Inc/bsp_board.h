@@ -28,7 +28,7 @@ typedef enum {
     BOARD_SIG_LIGHT_ADC,   /* PA1   ADC1_IN1，光敏模块 AO */
     BOARD_SIG_POT_ADC,     /* PA2   ADC1_IN2，B5K 电位器抽头 */
     BOARD_SIG_KEY_MODE,    /* PB0   EXTI0，模式键，按下接 GND */
-    BOARD_SIG_KEY_LEVEL,   /* PB1   EXTI1，亮度 +/- 键 */
+    BOARD_SIG_KEY_MUTE,    /* PB1   EXTI1，静音键，按下接 GND */
     BOARD_SIG_BUZZER,      /* PA4   有源蜂鸣器，低电平响 */
     BOARD_SIG_OLED_SCL,    /* PB6   I2C1_SCL */
     BOARD_SIG_OLED_SDA,    /* PB7   I2C1_SDA */
@@ -110,6 +110,7 @@ Board_Signal Board_SigFromName(const char* name);
 
 #define BOARD_LIGHT_ADC_CHANNEL  ADC_CHANNEL_1  /* PA1 */
 #define BOARD_POT_ADC_CHANNEL    ADC_CHANNEL_2  /* PA2 */
+#define BOARD_ADC_CHANNEL_COUNT  2
 
 #define BOARD_OLED_I2C_ADDR_8BIT 0x78u          /* SSD1306 常见地址，7 位 0x3C */
 #define BOARD_UART_BAUDRATE      115200u

@@ -40,6 +40,8 @@ add_subdirectory(cmake/stm32cubemx)
 # User layers: BSP -> DRV -> APP (each an OBJECT library)
 add_subdirectory(BSP)
 add_subdirectory(DRV)
+add_subdirectory(APP)
+add_subdirectory(tool)
 
 # Link directories setup
 target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
@@ -71,4 +73,6 @@ target_link_libraries(${CMAKE_PROJECT_NAME}
     # Add user defined libraries
         bsp
         drv
+        app
+        tool
 )

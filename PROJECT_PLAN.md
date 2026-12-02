@@ -1,6 +1,6 @@
 # LuxLamp · 光控 PWM 调光台灯 — 项目规划
 
-> 建立日期：2026-11-30　｜　最后更新：2026-12-01
+> 建立日期：2026-11-30　｜　最后更新：2026-12-03
 > 上游文档：`..\PROJECT_02_KICKOFF.md`（引脚与阶段已定）、`..\PROJECT_01_EnvMeter_归档.md`（架构与踩坑）
 > 工程目录：`D:\APP\Ai\workspace\stm32\LuxLamp_F103`
 > 本文件是**滚动更新的活文档**：每完成一项就改状态，每踩一个坑就追加到 §六。
@@ -12,9 +12,10 @@
 环境事实（改代码前先认这些）：
 
 - CubeMX **6.15.0**，固件包 **STM32Cube FW_F1 V1.8.7**，工具链 **CMake**，芯片 **STM32F103C8T6**。
-- **`CoupleFile = false`**：CubeMX 不生成 `gpio.c / usart.c / adc.c / tim.c`，
-  所有 `MX_xxx_Init()` 都在 `Core/Src/main.c`，引脚复用配置在 `Core/Src/stm32f1xx_hal_msp.c`。
-  看配置去这两个文件，不要去找不存在的 `tim.c`。
+- **`CoupleFile = true`**（2026-12-01 15:29 改的）：CubeMX 已拆出
+  `Core/Src/{adc,dma,gpio,i2c,tim,usart}.c`，每个外设的 `MX_xxx_Init()` 与
+  `HAL_xxx_MspInit()` **都在自己那个 .c 里**，不再集中在 `stm32f1xx_hal_msp.c`。
+  查 I2C 配置看 `Core/Src/i2c.c`（PB6/PB7 的 `AF_OD` 也在那），`main.c` 只负责调用顺序。
 - `NoMain = false`（正常），`.ioc` 已入库，业务代码一律写 `USER CODE` 区。
 - 编译走 **CLion**；沙箱里 `cmake --build` 会假死（归档 §8.1）。
 
@@ -25,25 +26,22 @@
 | 时钟 72 MHz（HSE 8M × PLL9） | ✅ | 已生成并运行正常 |
 | SWD 调试口、NVIC Group 4 | ✅ | `NVIC.PriorityGroup=NVIC_PRIORITYGROUP_4` |
 | `System Wake-Up` 关闭（PA0 不被 WKUP 占） | ✅ | `.ioc` 中 PA0 是 `S_TIM2_CH1_ETR` |
-| USART1 115200 + DMA1_Ch4 | ✅ 配置 / 🟡 代码已搬 | `BSP/Src/bsp_usart.c`：DMA 发送 + 512 B 环形缓冲；**未接 main** |
-| I2C1 100 kHz + DMA1_Ch6（TX） | ✅ 配置 / 🟡 代码已搬 | `BSP/Src/bsp_i2c.c` 是**阻塞**封装，`DRV/Src/drv_oled.c` 已搬。DMA 路径故意不用（§五 决策） |
-| ADC1 IN1/IN2 扫描 + 单次 + DMA1_Ch1 | ✅ 配置 | 两路采样时间已统一 55.5 cycles（待办 1 已解决）；驱动未接 main |
-| TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | PSC=71、ARR=999、Pulse=0；改占空比肉眼可见变亮变暗 |
-| PA4 蜂鸣器脚（初始高 = 不响） | ✅ 配置 / 🟡 代码已搬 | `DRV/Src/drv_buzzer.c`；未接 main |
-| PB0/PB1 EXTI0/1（上拉 + 下降沿） | ✅ 配置 | `stm32f1xx_it.c` 已有 `EXTI0/EXTI1_IRQHandler`；**回调仍未写**（APP 层未建） |
-| `BSP/` | ✅ 4 个源文件 | `bsp_board` / `bsp_gpio` / `bsp_usart` / `bsp_i2c`，`CMakeLists.txt` 已挂 `add_subdirectory(BSP)` |
-| `DRV/` | ✅ 3 个源文件 | `drv_oled` / `drv_buzzer` / `drv_led`，`CMakeLists.txt` 已挂 `add_subdirectory(DRV)` |
-| `APP/` | ⬜ 未建 | `app_sensor.c` / `hal_callback.c` / `app_dimmer.c` 全待建 |
-| **`main.c` 接线** | ⬜ **一行没接** | `USER CODE 2` 与 `while(1)` 均为空，烧进去等价于 CubeMX 裸工程 |
-| 编译验证 | 🟡 语法级通过 | 6 个新 `.c` 均过 `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra`；**CMake 全量构建待 CLion 验证** |
-| 应用层（闭环/显示/上报） | ⬜ 未开始 | — |
-| git 仓库 | ✅ | 最近提交 `47125c3`；**当前有一批未提交改动**（见下） |
+| USART1 115200 + DMA1_Ch4 | ✅ 已接线 | `bsp_usart`：DMA + 512 B 环形缓冲 + `BSP_Usart_Printf`；发送完成回调在 `APP/Src/app_hal_callback.c` |
+| I2C1 100 kHz + DMA1_Ch6（TX） | ✅ 已接线 | `bsp_i2c` 阻塞封装 + `BSP_I2c_Reset` 兜底；OLED 已点亮。DMA 路径故意不用（§五） |
+| ADC1 IN1/IN2 扫描 + 单次 + DMA1_Ch1 | ✅ 已接线 | 两路 55.5 cycles；`app_sensor_manager` 100 ms 一轮 + 8 点滑动平均 |
+| TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | `DRV_LedPwm_Start/Stop` 管启停，`DRV_Led_SetBrightnessPwm(0~100)` 改 CCR |
+| PA4 蜂鸣器脚（初始高 = 不响） | ✅ 已接线 | `drv_buzzer`：`BeepForMs` + 主循环 `Update` 到期关断，不阻塞 |
+| PB0/PB1 EXTI0/1（上拉 + 下降沿） | ✅ 已接线 | `HAL_GPIO_EXTI_Callback` → `DRV_Button_Trigger`；消抖/长按判定在 `drv_button.c` |
+| `BSP/` | ✅ 6 个源文件 | `bsp_board` / `bsp_gpio` / `bsp_usart` / `bsp_i2c` / `bsp_adc` / `timer` |
+| `DRV/` | ✅ 4 个源文件 | `drv_oled` / `drv_buzzer` / `drv_led`（OnOff + Pwm 两套）/ `drv_button` |
+| `APP/` | ✅ 7 个源文件 | `app_dimmer`（三模式 + 按键 + 显示取数）/ `app_ldr` / `app_potentiometer` / `app_sensor_manager` / `single_instance` / `app_hal_callback` / `log` |
+| **`main.c` 接线** | ✅ 已接 | `USER CODE 2` 取实例；`while(1)` 每 200 ms 轮换一行显示（照度 / 占空比 / 模式） |
+| 编译验证 | 🟡 语法级通过 | 17 个源文件过 `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra`；**CLion 全量构建/链接仍待验证** |
+| 应用层（闭环/显示/上报） | 🟡 部分 | 三模式、按键、手动调光、显示已通；**AUTO 目前是开环映射，闭环没做** |
+| git 仓库 | ✅ | 最近提交 `53ecf1d`；本段收尾提交见 §七 |
 
-> **未提交改动（截至 2026-12-01）**：`BSP/{bsp_gpio,bsp_usart,bsp_i2c}`、`DRV/*` 全部、
-> `BSP/CMakeLists.txt`、`DRV/CMakeLists.txt`、根 `CMakeLists.txt`、`LuxLamp_F103.ioc`、`Core/Src/main.c`。
-
-> 当前 `main.c` 的 `USER CODE 2` 和 `while(1)` 都是空的：验证 PWM 的临时代码已清掉，
-> 是干净的起点，不欠任何临时补丁。
+> **2026-12-02 实况**：程序已能跑起来（tick 正常、OLED 出数、按键切模式、PWM 跟旋钮）。
+> `main.c` 里三行显示是**轮播**的（每 200 ms 换一行），整屏 600 ms 刷完一轮。
 
 ---
 
@@ -54,15 +52,50 @@
 **学习目标（比功能重要）**：吃透 **TIM PWM** 和 **EXTI 外部中断**。
 项目 1 已练过 ADC/I2C/UART/DMA，这里不堆器件，只加这两个外设。
 
+### 1.1 成品功能定义（v1，2026-12-02 定稿）
+
+**定位**：一盏会自己看环境亮度的桌面台灯 —— 三个模式、两个按键、一个旋钮。
+
+**三个模式**（PB0 短按循环，顺序固定）：
+
+| 模式 | LED 行为 | 亮度来源 |
+|---|---|---|
+| **AUTO** 自动 | 照着环境自动补偿 | 光敏闭环；目标固定为 **50% 相对照度**（常量，不看旋钮） |
+| **MANUAL** 手动 | 跟着旋钮走 | 电位器连续映射 0~100% |
+| **OFF** 关闭 | 灭（CCR = 0） | — |
+
+**上电默认**：MANUAL，占空比直接取电位器当前位置（旋钮在最小端就是灭灯）。
+
+**两个按键**：
+
+| 键 | 何时 | 动作 |
+|---|---|---|
+| **PB0**（模式键） | 所有模式 | **短按**（< 800 ms）：`AUTO → MANUAL → OFF → AUTO` 循环，每切一次蜂鸣器响一声 |
+| **PB0** | 所有模式 | **长按**（≥ 800 ms）：直接进 OFF，一键关灯 |
+| **PB1**（静音键） | 所有模式 | **短按**：蜂鸣器提示音开 / 关（上电默认开） |
+
+> PB1 的职责是为它专门安排的：你已定「MANUAL 只用电位器、AUTO 目标固定」，
+> 所以 PB1 不参与调光。若想换成别的功能（比如一键 50%），只改这一行和 4.x。
+
+**旋钮（PA2 电位器）**：
+
+- **只在 MANUAL 下有效**：拧到最小端 LED 灭，拧到最大端全亮，中间线性；
+- AUTO / OFF 下旋钮不参与控制（AUTO 目标是常量）；
+- 从别的模式**进入 MANUAL 时**，先把当前占空比同步成旋钮位置，避免亮度突跳。
+
+**明确不做**（防止范围膨胀）：定时关灯、遥控、多档亮度记忆、手动长按连续调速、白光 LED 直驱。
+
+**手动模式的判断标准只有一条**：转旋钮，亮度连续变化；拧到最小端灭灯，拧到最大端全亮。
+
 验收标准（沿用 KICKOFF §六）：
 
 | # | 验收项 | 判定 |
 |---|---|---|
-| 1 | 上电 LED 亮，占空比可调 | 手动模式按 +/− 肉眼可见变亮变暗 |
+| 1 | 上电 LED 亮，亮度可调 | 手动模式**转动电位器**，亮度连续变亮变暗 |
 | 2 | 遮住光敏 LED 自动变亮；手电照自动变暗 | 自动模式闭环生效 |
 | 3 | OLED 显示照度 / 占空比 / 模式 | 三行数字实时刷新 |
 | 4 | 串口每秒一帧，与 OLED 一致 | 串口助手 |
-| 5 | 按键不抖、不连击 | 按一次只跳一档 |
+| 5 | 按键不抖、不连击 | 按一次 PB0 只跳一个模式；长按只触发一次关灯 |
 | 6 | 模式切换有蜂鸣器反馈 | 响一声 |
 | 7 | 连续 30 分钟不死机、不闪屏 | 挂机 |
 
@@ -74,9 +107,9 @@
 |---|---|---|---|
 | LED PWM | **PA0** | TIM2_CH1 | `AF_PP`；PSC=71, ARR=999 → 1 kHz；占空比 0~1000 千分比 |
 | 光敏 AO | **PA1** | ADC1_IN1 | rank 1 |
-| 电位器 | **PA2** | ADC1_IN2 | rank 2，手动亮度旋钮（可选） |
-| 按键 1（模式） | **PB0** | EXTI0 | 内部上拉，按下接 GND，下降沿 |
-| 按键 2（亮度 +/−） | **PB1** | EXTI1 | 同上 |
+| 电位器 | **PA2** | ADC1_IN2 | rank 2，**MANUAL 专用亮度旋钮** |
+| 按键 1（模式键） | **PB0** | EXTI0 | 内部上拉，按下接 GND，下降沿；短按切模式，长按 ≥800 ms 一键 OFF |
+| 按键 2（静音键） | **PB1** | EXTI1 | 同上；短按开关蜂鸣器提示音 |
 | 蜂鸣器 | **PA4** | GPIO 输出 | 低电平触发，初始 High |
 | OLED | **PB6 / PB7** | I2C1 | 地址 0x78 |
 | 串口 | **PA9 / PA10** | USART1 | 115200 8N1 → CH340 |
@@ -94,19 +127,22 @@
 ```
 LuxLamp_F103/
 ├─ Core/          CubeMX 生成，不手改
-├─ BSP/           板级：引脚怎么接      bsp_board.c  bsp_gpio.c  bsp_usart.c
-├─ DRV/           器件：协议怎么走      drv_pwm_led.c  drv_key.c  drv_oled.c  drv_buzzer.c
-├─ APP/           应用：业务怎么串      app_sensor.c  app_dimmer.c  app_ui.c  app_log.c
-│                                       single_instance.c  hal_callback.c
+├─ BSP/           板级：引脚怎么接      bsp_board  bsp_gpio  bsp_usart  bsp_i2c  bsp_adc  timer
+├─ DRV/           器件：协议怎么走      drv_oled  drv_buzzer  drv_led  drv_button
+├─ APP/           应用：业务怎么串      app_dimmer  app_ldr  app_potentiometer  app_sensor_manager
+│                                       single_instance  app_hal_callback  log
+├─ tool/          纯换算库（项目1 遗留）  tool_convert.c（只读参考，新代码不依赖）
 └─ 文档  PROJECT_PLAN.md  README.md  BUILD_NOTES.md
 ```
 
 三层都用 **CMake `OBJECT` 库**（不是 `STATIC`），否则只被中断向量表引用的函数会被链接器丢掉。
 
 从项目 1 直接搬：`bsp_gpio.c/.h`、`bsp_usart.c/.h`、`drv_oled.c/.h`、`drv_buzzer.c/.h`、
-`app_sensor.c`、`single_instance.c`、`hal_callback.c`（加 EXTI 回调）。
-改造：`drv_led.c` → `drv_pwm_led.c`（On/Off 换成 0~1000 占空比）。
-新建：`drv_key.c`（20 ms 消抖状态机）、`app_dimmer.c`（纯逻辑闭环，不依赖 HAL）。
+`single_instance.c`、`tool/`。
+改造：`drv_led.c` → `DRV_LedOnOff` + `DRV_LedPwm` 两套。
+新建：`bsp_adc.c`、`timer.c`（`BSP_Time` 周期控制）、`drv_button.c`（EXTI 触发 + 主循环消抖）、
+`app_dimmer.c`（三模式状态机）、`app_ldr.c` / `app_potentiometer.c`（ADC 换算）、
+`app_hal_callback.c`（EXTI / UART 回调）、`log.c`（printf 重定向）。
 
 **板级引脚表已建**：`BSP/Inc/bsp_board.h` + `BSP/Src/bsp_board.c`（项目 1 缺的那块，这次补上）。
 它只做"描述"，不做初始化：
@@ -126,42 +162,41 @@ LuxLamp_F103/
 CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USART1、关 WKUP。
 **判据**：能下载、能跑、`SystemClock_Config()` 不卡 `Error_Handler()`。→ 已达成。
 
-### 阶段 1 · OLED 显示 ✅ 配置 / 🟡 驱动已搬 / ⬜ 未接 main
-CubeMX 已配好 I2C1 100 kHz。
-`DRV/Src/drv_oled.c`（12 KB）与 `BSP/Src/bsp_i2c.c` 已搬入并过语法检查。
-待做：在 `USER CODE 2` 里 `drv_oled` 初始化 + 打一行字，加进 `main.c`。
-**判据**：OLED 显示 "LuxLamp OK"，不闪、不复位。
+### 阶段 1 · OLED 显示 ✅
+`DRV/Src/drv_oled.c` 与 `BSP/Src/bsp_i2c.c` 已接进 `main.c`，上电即显示。
+⚠️ **取实例必须在 `USER CODE 2`**（`MX_I2C1_Init()` 之后）。放到 `USER CODE 1` 会踩两个坑：
+`hi2c1` 还是全 0（`HAL_I2C_IsDeviceReady` 直接返错）、SysTick 没启动（`HAL_Delay` 死等）。
+这正是 2026-12-01 "OLED 点不亮" 的根因。
 ⚠️ 已决定 **I2C 走阻塞 + 分页刷新，不用 DMA**（§五）；CubeMX 里留下的 `DMA1_Ch6` 不用管。
-若出现定格，先查 `hi2c1.ErrorCode`，再按归档 §8.3 的
-`HAL_I2C_DeInit()` + `MX_I2C1_Init()` 兜底；**根因大概率还是杜邦线**。
+若出现定格，`DRV_Oled_TransmitData` 已在失败时调 `BSP_I2c_Reset()`（`HAL_I2C_DeInit` + `HAL_I2C_Init`）兜底；
+**根因大概率还是杜邦线**。
 
-### 阶段 2 · 采样 ✅ 配置 / ⬜ 驱动（APP 层未建）
-CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC 已开；
-两路采样时间都已统一为 `55CYCLES_5`（`main.c:196`、`main.c:207`）。
-待做：建 `APP/`，搬 `app_sensor.c`，100 ms 一轮，8 点滑动平均。
-**判据**：串口打印原始 ADC 值，遮光/照手电数值明显变化。
+### 阶段 2 · 采样 ✅
+`APP/Src/app_sensor_manager.c`：`BSP_Time` 100 ms 定时触发 `HAL_ADC_Start_DMA`，每轮把两路 DMA 结果推进
+8 点滑动平均窗口（`hist_sum / hist_cnt`，上电初期按实际个数平均）。
+**判据**：串口/OLED 能出照度与电位器值，遮光、照手电数值变化 —— 已达成。
 
 ### 阶段 3 · 新外设（本项目重点）
-- **3.1 TIM2 PWM** ✅ 硬件已验证：`HAL_TIM_PWM_Start()` 只调一次，之后只 `__HAL_TIM_SET_COMPARE()`。
-  ⚠️ 已搬的 `DRV/Src/drv_led.c` 还是**开关式**（内部 `BSP_GpioPin_WritePin`），不能调光。
-  待做：改成 PWM 版（如 `drv_led.h` 增 `Led_SetDuty(0~1000)`，内部持 `TIM_HandleTypeDef*` +
-  `channel`），或者另建 `drv_pwm_led`。
-- **3.2 EXTI 按键** ⬜ 配置已完成，代码待写。
-  `hal_callback.c` 里重写弱函数 `HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)`，**只置标志**；
-  主循环用 `HAL_GetTick()` 判电平稳定 20 ms 才认（KICKOFF 坑 3）。
-  **判据**：按一次 PB0，串口只打印一行 "key1"；长按不连发。
-  ⚠️ ISR 里严禁 `HAL_Delay` / `printf`（归档 §8.2）。
-- **3.3 蜂鸣器** 🟡 已搬：`DRV/Src/drv_buzzer.c` + `drv_led.c` 都依赖 `BSP_GpioPin`；未接 main。
+- **3.1 TIM2 PWM** ✅ 已完成：`DRV_LedPwm`（`htim` + `channel` + `is_open`），
+  `DRV_LedPwm_Start/Stop` 幂等，`DRV_Led_SetBrightnessPwm` 只改 CCR。
+  `APP_Dimmer_Init` 里 `Start` 一次，之后**只在切模式时 Stop/Start**。
+- **3.2 EXTI 按键** ✅ 已完成：`APP/Src/app_hal_callback.c` 重写 `HAL_GPIO_EXTI_Callback`，
+  **只调 `DRV_Button_Trigger`**（记时间戳 + 置 JUST_PRESS），不打印不放延时。
+  `DRV/Src/drv_button.c` 在主循环里轮询电平：30 ms 消抖、≥800 ms 判长按、**松开时才出事件**。
+- **3.3 蜂鸣器** ✅ 已完成：`DRV_Buzzer_BeepForMs()` 记到期时刻，`DRV_Buzzer_Update()` 在主循环关断。
 
 ### 阶段 4 · 应用层
-1. **4.1 手动调光**：`drv_key` 输出"短按/长按"事件 → 占空比 ±50（5%），夹在 0~1000。
-2. **4.2 模式机**：`AUTO → MANUAL → OFF` 三态，PB0 切换，切换时蜂鸣器响一声。
-3. **4.3 自动闭环**：`app_dimmer.c` 纯逻辑，输入 `(目标照度, 实测照度, 当前占空比)`，
-   输出新占空比。**先做比例控制**：`duty += Kp * (target - measured)`，
-   限幅 `0~1000`、单步限幅（如 ±30/轮）、死区（±20 ADC 码）防止抖振。
-   **判据**：遮光 1~2 s 内 LED 变亮并稳定；手电照后变暗并稳定，不振荡。
-4. **4.4 显示与上报**：OLED 三行（照度 / 占空比 / 模式），串口 1 Hz 一帧。
-   浮点打印一律定点整数（nano.specs 不支持 `%f`，归档 §三）。
+1. **4.1 手动调光** 🟡 已通：`APP_Dimmer_ManualMode` 每 100 ms 用 `APP_SensorManager_GetPotRaw()`
+   映射成 0~100% 刷 PWM。**待改**：换算里用的是 `APP_LDR_ADC_FULL_SCALE`，应换成电位器自己的量程宏；
+   进 MANUAL 时也没有"先同步一次旋钮值"，要等最多 100 ms 才跟上。
+2. **4.2 模式机** ✅ 已通：`AUTO → MANUAL → OFF` 三态，PB0 短按切下一态、长按直接进 OFF，
+   PB1 短按切蜂鸣器静音，切模式响一声。**差异**：代码上电默认 `APP_MODE_AUTO`，
+   §1.1 定的是 MANUAL，二者要统一（见 §六 待办 12）。
+3. **4.3 自动闭环** ⬜ 没做：现在是 `pwm = ldr_raw * 100 / 4095` 的**开环映射**——
+   没有目标 50%、没有 `(target - measured)` 误差项、没有死区和单步限幅。
+   遮光会变亮（方向对），但灯自身的亮度不在反馈里，环境光一变就跟着整段漂。
+4. **4.4 显示与上报** 🟡 部分：OLED 三行**轮播**（200 ms 换一行，600 ms 一轮），
+   串口同步打同一行；1 Hz 整帧上报未做。
 
 ### 阶段 5 · 验收与复盘
 按 §一 的 7 项逐条过；挂机 30 分钟；补 `README.md` / `BUILD_NOTES.md`；打 tag。
@@ -180,6 +215,8 @@ CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC �
 | 代码分层 | APP/DRV/BSP，OBJECT 库 | 换板只改 BSP；`STATIC` 会丢中断里的函数 |
 | BSP 初始化职责 | **BSP 不初始化，只绑定**（`BSP_GpioPin_Init` 3 参） | 初始化的唯一来源是 CubeMX 生成的 `MX_xxx_Init()`；重复配置容易和生成代码打架 |
 | I2C 传输方式 | **阻塞 + 分页刷新，不用 DMA** | SSD1306 一屏 92 ms，DMA 不省总线时间；F1 的 I2C+DMA 还有 STOP 丢失 → `BUSY` 粘死风险 |
+| 周期任务 | `BSP_Time_PeriodControl()` 非阻塞定时 | 主循环轮询 tick 差值判到期；不用中断、不用 `HAL_Delay`，一个 `BSP_Time` 管一个任务 |
+| 按键事件 | EXTI 只"撞一下" + 主循环轮询电平 | 下降沿只负责记"有人按下"（`DRV_Button_Trigger`），长短按必须看电平；这样松手也能判出来 |
 
 ---
 
@@ -187,20 +224,33 @@ CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC �
 
 **待办**
 
-1. ✅ **ADC 两通道采样时间不一致** —— 2026-12-01 已解决：`.ioc` 把 Rank2 改成 `55CYCLES_5` 并重新生成，
-   `main.c` 两路都已是 55.5 cycles。依据见 **附录 A**。
+1. ✅ **ADC 两通道采样时间不一致** —— 2026-12-01 已解决：`.ioc` 把 Rank2 改成 `55CYCLES_5` 并重新生成。
+   依据见 **附录 A**。
 2. ⬜ EXTI 优先级目前是 3（KICKOFF 写的是 8 左右）。3 可用，但要知道它比 DMA 通道（0）低、
    比 SysTick（15）高；ISR 必须极短。
-3. ✅ **I2C1 的 DMA 已决定不用** —— 见 §五 决策表。`Dma.I2C1_TX` 留在 `.ioc` 里不删，
-   但代码走阻塞路径，`bsp_i2c.h` 里 `BSP_I2C_BUF_SIZE` / `BSP_I2C_DMA_CHUCK` 两个宏目前是死代码。
-4. 🟡 建 `BSP/DRV/APP` 目录与 `CMakeLists.txt`：
-   `BSP/`（4 文件）与 `DRV/`（3 文件）已完成并挂进根 CMakeLists；**`APP/` 未建**。
-5. ⬜ **`main.c` 尚未接线**：`USER CODE 2` / `while(1)` 都为空，当前固件 == CubeMX 裸工程。
-   阶段 1 的第一件实事就是在 `USER CODE 2` 里起 OLED。
-6. ⬜ **`drv_led.c` 要改成 PWM 版**，现在只能开/关（见 §四 3.1）。
-7. ⬜ **清理遗留**：几个头文件保护宏还叫 `ENVMETER_F103_*`（`bsp_gpio.h:5`、`drv_led.h:5`）；
-   `drv_led.h:7` 用相对路径 `#include "../../BSP/Inc/bsp_gpio.h"`，应改回 `"bsp_gpio.h"` 靠 include path。
-8. ⬜ CMake 全量构建尚未在 CLion 里验证过（沙箱里跑不了）；**接线前先 Reset Cache and Reload**。
+3. ✅ **I2C1 的 DMA 已决定不用** —— 见 §五。`Dma.I2C1_TX` 留在 `.ioc` 里不删，
+   `bsp_i2c.h` 里 `BSP_I2C_BUF_SIZE` / `BSP_I2C_DMA_CHUCK` 两个宏仍是死代码。
+4. ✅ 三层目录与 CMake 全建好：`BSP`(6) / `DRV`(4) / `APP`(7)，外加 `tool/` 也挂进根 CMakeLists。
+5. ✅ `main.c` 已接线。
+6. ✅ `drv_led.c` 已拆成 `DRV_LedOnOff` / `DRV_LedPwm` 两套。
+7. ✅ `BSP_Usart_Printf()` 已加（栈上 128 B 临时缓冲 + `vsnprintf`，经环形缓冲 DMA 发出）。
+8. 🟡 **清理遗留**：保护宏仍叫 `ENVMETER_F103_*`（`bsp_gpio.h:5`、`drv_led.h:5`、`drv_buzzer.h:5`、
+   `bsp_usart.h:5`）；`drv_led.h:7`、`drv_button.h:7` 用相对路径 `#include "../../BSP/Inc/..."`。
+9. ⬜ **CLion 全量构建/链接未验证**（沙箱里跑不了 cmake）；改了源文件清单后先 Reset Cache and Reload。
+10. 🆕 ⚠️ **`DRV_Oled_DrawFrameRow()` 有越界和差一页**（`drv_oled.c:108-114`）：
+    `if (row > OLED_PAGE_SIZE) row = OLED_PAGE_SIZE; row--;` —— 传 0 会变成 255 → `arm[255]` 越界；
+    而且判据该是 `>=`。另外 `main.c` 传的 2/4/6 是 `DRV_Oled_Printf` 的**页号**，
+    函数里又减 1，导致"写的页"和"刷的页"差一页。
+11. 🆕 `BSP_Adc_Init()` 的 `memset(this->channel_value, 0, BOARD_ADC_CHANNEL_COUNT)` 少了
+    `* sizeof(uint16_t)`，只清了 2 字节（`bsp_adc.c:11`）。
+12. 🆕 **AUTO 闭环没做**（见 §四 4.3）；另外代码上电默认 `APP_MODE_AUTO`，
+    与 §1.1 的"上电默认 MANUAL"不一致（`app_dimmer.c:33`）。
+13. 🆕 `BSP_Usart_Printf` 没加 `__attribute__((format(printf, 2, 3)))`，
+    所以 `main.c` 里 `%d` 传 `uint32_t` 编译器不会报（`main.c:110/117/126`）。
+14. 🆕 `main.c` 每轮都 `DRV_Oled_DrawFrame()`（整屏 8 页 ≈ 92 ms），把主循环拖到 ~100 ms；
+    既然已经按行刷新，整屏刷新应该只在开机/切屏时做一次。
+15. 🆕 `log.c` 的 `__io_putchar` 用**阻塞** `HAL_UART_Transmit`，与 `bsp_usart` 的 DMA 环形缓冲
+    共用 USART1，同时 printf 和 `BSP_Usart_Printf` 会抢总线、插字符。二选一。
 
 **坑（本项目的）**
 
@@ -219,6 +269,16 @@ CubeMX 已配 ADC1 IN1/IN2、扫描、单次、DMA1_Ch1 HALFWORD NORMAL、NVIC �
 - 里程碑打 tag：`v0.1.0`（显示通）、`v0.2.0`（手动调光）、`v0.3.0`（闭环+验收）。
 - `.ioc` **必须入库**；`build/`、`*.hex/*.elf/*.map`、`.mxproject`、`.idea/` 已忽略。
 - 每次重新生成 CubeMX 前先提交一次，否则生成差异和手改代码混在一起没法看。
+
+**提交历史（截至 2026-12-03）**
+
+| commit | 内容 |
+|---|---|
+| `4b7068a` | init：CubeMX 工程 + `.gitignore` + 项目规划 |
+| `9100d16` | 规划：补 ADC 采样时间速查（附录 A） |
+| `198ff87` / `47125c3` | BSP 层与 `bsp_board` 引脚表 |
+| `53ecf1d` | 搬项目 1 的 BSP/DRV，改造成 LuxLamp 用 |
+| 本次 | 三层全部接线：PWM 启停、EXTI 按键、ADC DMA 采样、三模式状态机、显示轮播 |
 
 ---
 

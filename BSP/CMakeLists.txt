@@ -16,6 +16,10 @@ set(BSP_SOURCES
         Src/bsp_gpio.c
         Src/bsp_usart.c
         Src/bsp_i2c.c
+        Src/bsp_adc.c
+        Inc/bsp_adc.h
+        Src/timer.c
+        Inc/timer.h
 )
 
 # 头文件目录：其它层写 #include "bsp_board.h" 靠它找到

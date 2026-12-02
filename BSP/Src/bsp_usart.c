@@ -3,6 +3,8 @@
 //
 #include "stm32f1xx_hal.h"
 #include "bsp_usart.h"
+#include <stdarg.h>
+#include <stdio.h>
 #include <string.h>
 
 #define TIMEOUT 0xff
@@ -74,4 +76,30 @@ uint32_t BSP_Usart_SendDataAndPrefix(BSP_Usart* this, uint8_t* prefix, uint16_t 
         buf[127] = '\n';
     }
     return BSP_Usart_SendData(this, buf, n);
+}
+
+uint32_t BSP_Usart_Printf(BSP_Usart* this, const char* fmt, ...) {
+    if (this == NULL || fmt == NULL) { return 0u; }
+
+    /* 临时缓冲：和本文件里 SendDataAndPrefix 的 buf[128] 一个思路。
+     * 不用成员变量，省 128 B 常驻 RAM；每次调用各自一份，多实例/嵌套调用也互不影响。 */
+    char buf[BSP_UART_FMT_BUF_SIZE];
+
+    va_list args;
+    va_start(args, fmt);
+    const int n = vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+
+    /* vsnprintf 出错（编码问题等）时 n < 0 */
+    if (n < 0) { return 0u; }
+
+    /* n 是"本该写多少个字符"，超过缓冲区说明被截断了，
+     * 实际可发送的是 sizeof - 1（vsnprintf 保证末尾 '\0'）。 */
+    const uint32_t len = ((uint32_t) n < sizeof(buf))
+                         ? (uint32_t) n
+                         : (uint32_t) sizeof(buf) - 1u;
+
+    if (len == 0u) { return 0u; }
+
+    return BSP_Usart_SendData(this, (uint8_t*) buf, (uint16_t) len);
 }

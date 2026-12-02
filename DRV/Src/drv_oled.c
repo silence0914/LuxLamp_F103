@@ -105,6 +105,14 @@ HAL_StatusTypeDef DRV_Oled_DrawFrame(DRV_Oled* this) {
     return HAL_OK;
 }
 
+HAL_StatusTypeDef DRV_Oled_DrawFrameRow(DRV_Oled* this, uint8_t row) {
+    if (row > OLED_PAGE_SIZE) row = OLED_PAGE_SIZE;
+    row--;
+    HAL_StatusTypeDef st = Oled_SetPos(this, row, 0);
+    if (st != HAL_OK) return st;
+    return DRV_Oled_TransmitData(this, this->arm[row],OLED_PAGE_WIDTH + 1, TIMEOUT);
+}
+
 HAL_StatusTypeDef DRV_Oled_Init(DRV_Oled* this, I2C_HandleTypeDef* hi2c, uint8_t address) {
     static const uint8_t ssd1306_init_seq[] = {
         0x00,       /* 控制字节：后面全是命令 */
@@ -127,11 +135,11 @@ HAL_StatusTypeDef DRV_Oled_Init(DRV_Oled* this, I2C_HandleTypeDef* hi2c, uint8_t
         0xAF        /* 开显示 */
     };
     HAL_StatusTypeDef st;
-    BSP_I2c_Init(&this->i2c,hi2c,address);
+    BSP_I2c_Init(&this->i2c, hi2c, address);
     if (this->i2c.hi2c == NULL) return HAL_ERROR;
 
     /* 先确认屏在线，不在线直接返回，别让后面那一串命令白等超时 */
-    if (HAL_I2C_IsDeviceReady(this->i2c.hi2c, address, 2, TIMEOUT) != HAL_OK) {
+    if (BSP_I2c_IsDeviceReady(&this->i2c, 2, TIMEOUT) != HAL_OK) {
         return HAL_ERROR;
     }
 
@@ -151,12 +159,14 @@ HAL_StatusTypeDef DRV_Oled_Init(DRV_Oled* this, I2C_HandleTypeDef* hi2c, uint8_t
 
 HAL_StatusTypeDef DRV_Oled_TransmitData(DRV_Oled* this, uint8_t* data, uint16_t size, uint32_t timeout) {
     if (this->i2c.hi2c == NULL) return HAL_ERROR;
-    return HAL_I2C_Master_Transmit(this->i2c.hi2c, this->i2c.address, data, size, timeout);
+    HAL_StatusTypeDef st = BSP_I2c_Master_Transmit(&this->i2c, data, size, timeout);
+    if (st != HAL_OK) { BSP_I2c_Reset(&this->i2c); }
+    return st;
 }
 
 HAL_StatusTypeDef DRV_Oled_ReceiveData(DRV_Oled* this, uint8_t* data, uint16_t size, uint32_t timeout) {
     if (this->i2c.hi2c == NULL) return HAL_ERROR;
-    return HAL_I2C_Master_Receive(this->i2c.hi2c, this->i2c.address, data, size, timeout);
+    return BSP_I2c_Master_Receive(&this->i2c, data, size, timeout);
 }
 
 void DRV_Oled_Clear(DRV_Oled* this) {
