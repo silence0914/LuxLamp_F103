@@ -106,8 +106,9 @@ HAL_StatusTypeDef DRV_Oled_DrawFrame(DRV_Oled* this) {
 }
 
 HAL_StatusTypeDef DRV_Oled_DrawFrameRow(DRV_Oled* this, uint8_t row) {
-    if (row > OLED_PAGE_SIZE) row = OLED_PAGE_SIZE;
-    row--;
+    /* row 与 DRV_Oled_Printf 的 row 同义：0 起算的页号，不要再减 1 */
+    if (row >= OLED_PAGE_SIZE) return HAL_ERROR;
+
     HAL_StatusTypeDef st = Oled_SetPos(this, row, 0);
     if (st != HAL_OK) return st;
     return DRV_Oled_TransmitData(this, this->arm[row],OLED_PAGE_WIDTH + 1, TIMEOUT);

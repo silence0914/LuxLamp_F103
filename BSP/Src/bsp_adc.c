@@ -8,7 +8,7 @@
 
 void BSP_Adc_Init(BSP_Adc* this, ADC_HandleTypeDef* hADCx) {
     this->hADCx = hADCx;
-    memset(this->channel_value, 0, BOARD_ADC_CHANNEL_COUNT);
+    memset(this->channel_value, 0, sizeof(this->channel_value));
 }
 
 void BSP_Adc_Start(BSP_Adc* this) { HAL_ADC_Start(this->hADCx); }

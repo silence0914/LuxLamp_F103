@@ -4,11 +4,14 @@
 
 #include <stdint.h>
 
+#include "bsp_usart.h"
 #include "stm32f1xx_hal.h"
 #include "usart.h"
+#include "single_instance.h"
 
 int __io_putchar(int ch) {
     uint8_t c = (uint8_t) ch;
-    HAL_UART_Transmit(&huart1, &c, 1, 10); /* 超时 10ms 足够，单字节只要 87µs */
+    BSP_Usart* usart = BSP_Usart_GetInstance();
+    BSP_Usart_SendData(usart, &c, 1);
     return ch;                             /* 必须原样返回，返回 EOF 会中断输出 */
 }

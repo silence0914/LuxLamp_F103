@@ -13,9 +13,8 @@ void BuzzerOn(DRV_Buzzer* this, uint32_t beep_timer) {
 }
 
 void DRV_Buzzer_Update(DRV_Buzzer* this) {
-
     if (this->is_on) {
-        if (this->beep_timer < BSP_Time_GetTick()) { DRV_Buzzer_Off(this); }
+        if ((int32_t) (BSP_Time_GetTick() - this->beep_timer) > 0) { DRV_Buzzer_Off(this); }
     }
 }
 

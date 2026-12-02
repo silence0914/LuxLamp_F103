@@ -30,7 +30,8 @@ HAL_StatusTypeDef DRV_Oled_ReceiveData(DRV_Oled* this, uint8_t* data, uint16_t s
 
 /* 把整块显存 arm[] 推到屏上（8 页 × 129 字节）。渲染完调一次即可 */
 HAL_StatusTypeDef DRV_Oled_DrawFrame(DRV_Oled* this);
-HAL_StatusTypeDef DRV_Oled_DrawFrameRow(DRV_Oled* this,uint8_t row);
+/* row 与 DRV_Oled_Printf 同义：0 起算的页号，合法 0 ~ OLED_PAGE_SIZE-1 */
+HAL_StatusTypeDef DRV_Oled_DrawFrameRow(DRV_Oled* this, uint8_t row);
 
 /* ---------------- 显存操作：只改 arm[]，要调 DrawFrame 才真正显示 ---------------- */
 void DRV_Oled_ClearBuf(DRV_Oled* this);                                /* 只清显存 */

@@ -7,8 +7,6 @@
 #include <stdio.h>
 #include <string.h>
 
-#define TIMEOUT 0xff
-
 void BSP_Usart_Init(BSP_Usart* this, UART_HandleTypeDef* husartx) {
     this->huart = husartx;
 }
@@ -96,8 +94,8 @@ uint32_t BSP_Usart_Printf(BSP_Usart* this, const char* fmt, ...) {
     /* n 是"本该写多少个字符"，超过缓冲区说明被截断了，
      * 实际可发送的是 sizeof - 1（vsnprintf 保证末尾 '\0'）。 */
     const uint32_t len = ((uint32_t) n < sizeof(buf))
-                         ? (uint32_t) n
-                         : (uint32_t) sizeof(buf) - 1u;
+                             ? (uint32_t) n
+                             : (uint32_t) sizeof(buf) - 1u;
 
     if (len == 0u) { return 0u; }
 

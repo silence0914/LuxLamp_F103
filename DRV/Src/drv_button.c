@@ -33,7 +33,10 @@ DRV_Button_Event DRV_Button_IsActive(DRV_Button* this) {
 
         uint32_t tick = BSP_Time_GetTick();
         if ((int32_t) (tick - this->key_change_ms - KEY_LONG_PRESS_THRESHOLD_MS) > 0) {
-            this->current_event = DRV_BUTTON_EVENT_LONG;
+            if (this->current_event == DRV_BUTTON_EVENT_SHORT) {
+                this->current_event = DRV_BUTTON_EVENT_LONG;
+                return this->current_event;
+            }
         } else if ((int32_t) (tick - this->key_change_ms - this->debounce_time_ms) > 0) {
             this->current_event = DRV_BUTTON_EVENT_SHORT;
         }
@@ -48,6 +51,7 @@ DRV_Button_Event DRV_Button_IsActive(DRV_Button* this) {
         this->current_state = DRV_BUTTON_STATE_RELEASED;
         DRV_Button_Event event = this->current_event;
         this->current_event = DRV_BUTTON_EVENT_NONE;
+        if (event == DRV_BUTTON_EVENT_LONG) { return DRV_BUTTON_EVENT_NONE; }
         return event;
     }
 

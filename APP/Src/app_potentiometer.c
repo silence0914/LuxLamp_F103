@@ -12,7 +12,7 @@
 uint32_t APP_Pot_AdcToMillivolt(uint16_t adc) {
     /* mV = adc · 3300 / 4095，+4095/2 实现四舍五入 */
     return ((uint32_t) adc * APP_POT_ADC_VREF_MV + APP_POT_ADC_FULL_SCALE / 2u)
-           / APP_POT_ADC_FULL_SCALE;
+            / APP_POT_ADC_FULL_SCALE;
 }
 
 static int32_t pot_normalize(uint16_t adc) {
@@ -36,7 +36,7 @@ uint32_t APP_Pot_AdcToDuty(uint16_t adc) {
     const uint32_t span = APP_POT_ADC_MAX - APP_POT_ADC_MIN;
     /* + span/2 做四舍五入 */
     return ((uint32_t) (n - (int32_t) APP_POT_ADC_MIN) * APP_POT_DUTY_MAX
-            + span / 2u) / span;
+        + span / 2u) / span;
 }
 
 uint32_t APP_Pot_AdcToPercent(uint16_t adc) {

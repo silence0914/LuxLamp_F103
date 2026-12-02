@@ -5,6 +5,7 @@
 #include "../Inc/app_dimmer.h"
 
 #include "app_ldr.h"
+#include "app_potentiometer.h"
 #include "app_sensor_manager.h"
 #include "drv_led.h"
 #include "drv_button.h"
@@ -17,7 +18,6 @@ static void BuzzerSwitchState(APP_Dimmer* this);
 
 void APP_Dimmer_Init(APP_Dimmer* this, APP_SensorManager* sensor_manager, DRV_LedPwm* led, DRV_Buzzer* buzzer,
                      DRV_Button* button1, DRV_Button* button2, uint32_t period) {
-    this->mode = APP_MODE_AUTO;
     this->sensor_manager = sensor_manager;
     this->led = led;
     this->buzzer = buzzer;
@@ -26,7 +26,7 @@ void APP_Dimmer_Init(APP_Dimmer* this, APP_SensorManager* sensor_manager, DRV_Le
     this->buzzer_is_open = true;
     BSP_Time_Init(&this->time, period);
     DRV_LedPwm_Start(this->led);
-    this->mode = APP_MODE_AUTO;
+    this->mode = APP_MODE_MANUAL;
 }
 
 void APP_Dimmer_Update(APP_Dimmer* this) {
@@ -67,6 +67,8 @@ void APP_Dimmer_AutoMode(APP_Dimmer* this) {
 // ------------  ManualMode  --------------
 void APP_Dimmer_SetManualMode(APP_Dimmer* this) {
     this->mode = APP_MODE_MANUAL;
+    this->pwm = (uint8_t) ((float) APP_SensorManager_GetPotRaw(this->sensor_manager) * 100.f / APP_POT_ADC_FULL_SCALE);
+    DRV_Led_SetBrightnessPwm(this->led, this->pwm);
     DRV_LedPwm_Start(this->led);
     BeepOnce(this);
 }
@@ -79,6 +81,7 @@ void APP_Dimmer_ManualMode(APP_Dimmer* this) {
         return;
     } else if (button_event == DRV_BUTTON_EVENT_LONG) {
         APP_Dimmer_SetOffMode(this);
+        return;
     }
 
     if (DRV_Button_IsActive(this->button2) == DRV_BUTTON_EVENT_SHORT) {
@@ -86,7 +89,7 @@ void APP_Dimmer_ManualMode(APP_Dimmer* this) {
     }
 
     if (!BSP_Time_PeriodControl(&this->time)) { return; }
-    this->pwm = (uint8_t) ((float) APP_SensorManager_GetPotRaw(this->sensor_manager) * 100.f / APP_LDR_ADC_FULL_SCALE);
+    this->pwm = (uint8_t) ((float) APP_SensorManager_GetPotRaw(this->sensor_manager) * 100.f / APP_POT_ADC_FULL_SCALE);
     DRV_Led_SetBrightnessPwm(this->led, this->pwm);
 }
 

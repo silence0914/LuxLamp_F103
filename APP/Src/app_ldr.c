@@ -1,7 +1,7 @@
 //
 // Created by wangm on 2026/12/2.
 //
-// app_dimmer.c —— 光敏 ADC 码 → 物理量的纯换算实现。
+// 光敏 ADC 码 → 物理量的纯换算实现。
 //
 // 表与插值逻辑复制自 tool/Src/tool_convert.c（该文件保持不动）。
 // 换光敏型号时只需重算下面 s_ldr_tab 这一张表，换算函数本身不用改。

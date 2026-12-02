@@ -35,13 +35,14 @@
 | `BSP/` | ✅ 6 个源文件 | `bsp_board` / `bsp_gpio` / `bsp_usart` / `bsp_i2c` / `bsp_adc` / `timer` |
 | `DRV/` | ✅ 4 个源文件 | `drv_oled` / `drv_buzzer` / `drv_led`（OnOff + Pwm 两套）/ `drv_button` |
 | `APP/` | ✅ 7 个源文件 | `app_dimmer`（三模式 + 按键 + 显示取数）/ `app_ldr` / `app_potentiometer` / `app_sensor_manager` / `single_instance` / `app_hal_callback` / `log` |
-| **`main.c` 接线** | ✅ 已接 | `USER CODE 2` 取实例；`while(1)` 每 200 ms 轮换一行显示（照度 / 占空比 / 模式） |
-| 编译验证 | 🟡 语法级通过 | 17 个源文件过 `arm-none-eabi-gcc -fsyntax-only -Wall -Wextra`；**CLion 全量构建/链接仍待验证** |
-| 应用层（闭环/显示/上报） | 🟡 部分 | 三模式、按键、手动调光、显示已通；**AUTO 目前是开环映射，闭环没做** |
-| git 仓库 | ✅ | 最近提交 `53ecf1d`；本段收尾提交见 §七 |
+| **`main.c` 接线** | ✅ 已接 | `USER CODE 2` 取实例；`while(1)` 每 200 ms 轮换一行（页 1/3/5：照度 / 占空比 / 模式），只刷该行，不再整屏刷新 |
+| 编译验证 | ✅ 已在板上跑通 | 用户 CLion 构建、下载、运行正常；沙箱里只能做 `-fsyntax-only` 语法检查 |
+| 应用层（闭环/显示/上报） | 🟡 差 AUTO 闭环 | 三模式、按键、手动调光、显示已通；**AUTO 仍是开环映射，闭环没做**（唯一的功能缺口） |
+| git 仓库 | ✅ | 最近提交见 §七 |
 
-> **2026-12-02 实况**：程序已能跑起来（tick 正常、OLED 出数、按键切模式、PWM 跟旋钮）。
-> `main.c` 里三行显示是**轮播**的（每 200 ms 换一行），整屏 600 ms 刷完一轮。
+> **2026-12-02 晚实况**：整条链路已通（tick 正常、OLED 出数、按键切模式、PWM 跟旋钮）。
+> OLED 页号统一 **0 起算**：`DRV_Oled_Printf(row)` 写哪页、`DRV_Oled_DrawFrameRow(row)` 就刷哪页，
+> 不再有多余的 `row--`。三行是**轮播**（200 ms 换一行，600 ms 一轮），只推当前那一页。
 
 ---
 
@@ -182,24 +183,39 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
   `APP_Dimmer_Init` 里 `Start` 一次，之后**只在切模式时 Stop/Start**。
 - **3.2 EXTI 按键** ✅ 已完成：`APP/Src/app_hal_callback.c` 重写 `HAL_GPIO_EXTI_Callback`，
   **只调 `DRV_Button_Trigger`**（记时间戳 + 置 JUST_PRESS），不打印不放延时。
-  `DRV/Src/drv_button.c` 在主循环里轮询电平：30 ms 消抖、≥800 ms 判长按、**松开时才出事件**。
+  `DRV/Src/drv_button.c` 在主循环里轮询电平：30 ms 消抖、≥800 ms 判长按，
+  **长按在按住期间到点立即上报一次**，松手时把 LONG 丢掉，所以"按住 0.8 s 立刻关灯"且只触发一次。
 - **3.3 蜂鸣器** ✅ 已完成：`DRV_Buzzer_BeepForMs()` 记到期时刻，`DRV_Buzzer_Update()` 在主循环关断。
 
 ### 阶段 4 · 应用层
-1. **4.1 手动调光** 🟡 已通：`APP_Dimmer_ManualMode` 每 100 ms 用 `APP_SensorManager_GetPotRaw()`
-   映射成 0~100% 刷 PWM。**待改**：换算里用的是 `APP_LDR_ADC_FULL_SCALE`，应换成电位器自己的量程宏；
-   进 MANUAL 时也没有"先同步一次旋钮值"，要等最多 100 ms 才跟上。
+1. **4.1 手动调光** ✅ 已通：`APP_Dimmer_ManualMode` 每 100 ms 用 `APP_SensorManager_GetPotRaw()`
+   映射成 0~100% 刷 PWM，量程宏已换成 `APP_POT_ADC_FULL_SCALE`；进 MANUAL 时先同步一次旋钮值再响蜂鸣器。
+   遗留小点：`APP_Dimmer_Init` 里 `Start` 时 CCR 还是 0，开机头 100 ms 暗一下 —— 不影响验收。
 2. **4.2 模式机** ✅ 已通：`AUTO → MANUAL → OFF` 三态，PB0 短按切下一态、长按直接进 OFF，
-   PB1 短按切蜂鸣器静音，切模式响一声。**差异**：代码上电默认 `APP_MODE_AUTO`，
-   §1.1 定的是 MANUAL，二者要统一（见 §六 待办 12）。
-3. **4.3 自动闭环** ⬜ 没做：现在是 `pwm = ldr_raw * 100 / 4095` 的**开环映射**——
+   PB1 短按切蜂鸣器静音，切模式响一声；**上电默认 MANUAL**（与 §1.1 一致）。
+3. **4.3 自动闭环** ⬜ **唯一的未完成项**：现在是 `pwm = ldr_raw * 100 / 4095` 的**开环映射**——
    没有目标 50%、没有 `(target - measured)` 误差项、没有死区和单步限幅。
    遮光会变亮（方向对），但灯自身的亮度不在反馈里，环境光一变就跟着整段漂。
-4. **4.4 显示与上报** 🟡 部分：OLED 三行**轮播**（200 ms 换一行，600 ms 一轮），
-   串口同步打同一行；1 Hz 整帧上报未做。
+4. **4.4 显示与上报** ✅ 已通：OLED 三行**轮播**（200 ms 换一行），只推当前页；
+   每行同时用 `BSP_Usart_Printf` 打到串口。1 Hz 整帧上报按 §1.1 的"不做"清单取消。
 
-### 阶段 5 · 验收与复盘
-按 §一 的 7 项逐条过；挂机 30 分钟；补 `README.md` / `BUILD_NOTES.md`；打 tag。
+### 阶段 5 · 验收与复盘（进行中）
+
+按 §一 的 7 项逐条过。截至 **2026-12-02 晚**：
+
+| # | 验收项 | 状态 | 说明 |
+|---|---|---|---|
+| 1 | 上电 LED 亮、亮度可调 | ✅ 板上确认 | 上电 MANUAL，转旋钮亮度连续变化 |
+| 2 | 遮光变亮 / 手电照变暗 | 🟡 方向对，闭环未做 | 开环映射，见 4.3 |
+| 3 | OLED 三行显示 | ✅ | 页 1/3/5 轮播，每 200 ms 一行 |
+| 4 | 串口同步输出 | 🟡 | 每轮播一行打一行（≈600 ms 三行），不是"每秒一帧整帧" |
+| 5 | 按键不抖、不连击 | ✅ | 30 ms 消抖；长按只触发一次 |
+| 6 | 切换有蜂鸣器反馈 | ✅ | 切模式响 300 ms；PB1 可静音 |
+| 7 | 连续 30 分钟不死机 | ⬜ 未跑 | 待挂机 |
+| — | `README.md` / `BUILD_NOTES.md`、打 tag | ⬜ | 收尾 |
+
+**完成度小结**：功能定义（§1.1）里的三模式、两按键、旋钮调光**全部落地**；
+离"项目完成"只差 **4.3 AUTO 闭环**和 **7 挂机**两件事，其余都是打磨（见 §六）。
 
 ---
 
@@ -217,6 +233,7 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
 | I2C 传输方式 | **阻塞 + 分页刷新，不用 DMA** | SSD1306 一屏 92 ms，DMA 不省总线时间；F1 的 I2C+DMA 还有 STOP 丢失 → `BUSY` 粘死风险 |
 | 周期任务 | `BSP_Time_PeriodControl()` 非阻塞定时 | 主循环轮询 tick 差值判到期；不用中断、不用 `HAL_Delay`，一个 `BSP_Time` 管一个任务 |
 | 按键事件 | EXTI 只"撞一下" + 主循环轮询电平 | 下降沿只负责记"有人按下"（`DRV_Button_Trigger`），长短按必须看电平；这样松手也能判出来 |
+| OLED 页号 | **统一 0 起算** | `DRV_Oled_Printf` 与 `DRV_Oled_DrawFrameRow` 同义；曾经一处减 1 一处不减，导致"写第 2 页、刷第 1 页"的隐身 bug |
 
 ---
 
@@ -236,21 +253,23 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
 7. ✅ `BSP_Usart_Printf()` 已加（栈上 128 B 临时缓冲 + `vsnprintf`，经环形缓冲 DMA 发出）。
 8. 🟡 **清理遗留**：保护宏仍叫 `ENVMETER_F103_*`（`bsp_gpio.h:5`、`drv_led.h:5`、`drv_buzzer.h:5`、
    `bsp_usart.h:5`）；`drv_led.h:7`、`drv_button.h:7` 用相对路径 `#include "../../BSP/Inc/..."`。
-9. ⬜ **CLion 全量构建/链接未验证**（沙箱里跑不了 cmake）；改了源文件清单后先 Reset Cache and Reload。
-10. 🆕 ⚠️ **`DRV_Oled_DrawFrameRow()` 有越界和差一页**（`drv_oled.c:108-114`）：
-    `if (row > OLED_PAGE_SIZE) row = OLED_PAGE_SIZE; row--;` —— 传 0 会变成 255 → `arm[255]` 越界；
-    而且判据该是 `>=`。另外 `main.c` 传的 2/4/6 是 `DRV_Oled_Printf` 的**页号**，
-    函数里又减 1，导致"写的页"和"刷的页"差一页。
-11. 🆕 `BSP_Adc_Init()` 的 `memset(this->channel_value, 0, BOARD_ADC_CHANNEL_COUNT)` 少了
-    `* sizeof(uint16_t)`，只清了 2 字节（`bsp_adc.c:11`）。
-12. 🆕 **AUTO 闭环没做**（见 §四 4.3）；另外代码上电默认 `APP_MODE_AUTO`，
-    与 §1.1 的"上电默认 MANUAL"不一致（`app_dimmer.c:33`）。
-13. 🆕 `BSP_Usart_Printf` 没加 `__attribute__((format(printf, 2, 3)))`，
-    所以 `main.c` 里 `%d` 传 `uint32_t` 编译器不会报（`main.c:110/117/126`）。
-14. 🆕 `main.c` 每轮都 `DRV_Oled_DrawFrame()`（整屏 8 页 ≈ 92 ms），把主循环拖到 ~100 ms；
-    既然已经按行刷新，整屏刷新应该只在开机/切屏时做一次。
-15. 🆕 `log.c` 的 `__io_putchar` 用**阻塞** `HAL_UART_Transmit`，与 `bsp_usart` 的 DMA 环形缓冲
-    共用 USART1，同时 printf 和 `BSP_Usart_Printf` 会抢总线、插字符。二选一。
+9. ✅ **CLion 全量构建/链接** —— 用户已构建、下载、在板上跑通。
+10. ✅ **`DRV_Oled_DrawFrameRow()` 越界 + 差一页** —— 2026-12-02 已修：
+    删掉 `row--`、`row >= OLED_PAGE_SIZE` 直接 `return HAL_ERROR`。**页号约定统一为 0 起算**
+    （`DRV_Oled_Printf` 与 `DrawFrameRow` 同义），`main.c` 现在用页 1/3/5。
+11. ✅ `BSP_Adc_Init()` 的 memset 改成 `sizeof(this->channel_value)`。
+12. ⬜ **AUTO 闭环没做**（见 §四 4.3）—— **本项目唯一的功能缺口**。
+    上电默认已改成 MANUAL ✅（原来 `APP_MODE_AUTO`，与 §1.1 冲突，已修）。
+13. ⬜ `BSP_Usart_Printf` 没加 `__attribute__((format(printf, 2, 3)))`，
+    所以 `%d` 传 `uint32_t` 编译器不会报。
+14. ✅ 主循环不再每轮 `DRV_Oled_DrawFrame()`，只刷当前那一页；开机清屏由 `DRV_Oled_Init` 末尾的整帧负责。
+15. ✅ `log.c` 的 `__io_putchar` 已改走 `BSP_Usart_SendData`（DMA 环形缓冲），
+    和 `BSP_Usart_Printf` 不再抢 USART1。注意它**非阻塞**，缓冲满会静默丢字符。
+16. 🆕 **闲置代码**：`app_potentiometer.c` 的 `AdcToDuty/AdcToPercent/AdcToMillivolt` 目前无人调用
+    （`app_dimmer` 用 `raw*100/4095` 浮点式，后续可改成整数用 `APP_Pot_AdcToDuty`）；
+    `drv_button.c` 里有空函数 `PressState()` 和多余的 `Debouncing` 前置声明。
+17. 🆕 开机头 100 ms 是暗的：`APP_Dimmer_Init` 里 `DRV_LedPwm_Start` 时 CCR 还是 0，
+    要等第一次 `ManualMode` 才同步旋钮值。可在 `Start` 前把 `SetManualMode` 的两行换算挪过来。
 
 **坑（本项目的）**
 
@@ -278,7 +297,8 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
 | `9100d16` | 规划：补 ADC 采样时间速查（附录 A） |
 | `198ff87` / `47125c3` | BSP 层与 `bsp_board` 引脚表 |
 | `53ecf1d` | 搬项目 1 的 BSP/DRV，改造成 LuxLamp 用 |
-| 本次 | 三层全部接线：PWM 启停、EXTI 按键、ADC DMA 采样、三模式状态机、显示轮播 |
+| `0a24908` | 三层全部接线：PWM 启停、EXTI 按键、ADC DMA 采样、三模式状态机、显示轮播 |
+| 本次 | 修 OLED 行刷新（页号统一 0 起算）、memset、蜂鸣器回绕、长按即时触发、log 改走 DMA、上电默认 MANUAL；规划同步 |
 
 ---
 

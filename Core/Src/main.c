@@ -120,19 +120,19 @@ int main(void) {
         if (BSP_Time_PeriodControl(&time)) {
             static uint8_t index = 0;
             if (index == 0) {
-                int row = 2;
+                int row = 1;
                 uint32_t ldr = APP_Dimmer_GetIllumination(dimmer);
                 BSP_Usart_Printf(usart, "LDR: %d%%\r\n", ldr);
                 DRV_Oled_Printf(oled, row, "LDR:  %d%%", ldr);
                 DRV_Oled_DrawFrameRow(oled, row);
             } else if (index == 1) {
-                int row = 4;
+                int row = 3;
                 uint32_t pwm = APP_Dimmer_GetPwm(dimmer);
                 BSP_Usart_Printf(usart, "PWM:  %d%%\r\n", pwm);
                 DRV_Oled_Printf(oled, row, "PWM:  %d%%", pwm);
                 DRV_Oled_DrawFrameRow(oled, row);
             } else if (index == 2) {
-                int row = 6;
+                int row = 5;
                 char str[10];
                 APP_ModeState mode = APP_Dimmer_GetMode(dimmer);
                 if (mode == APP_MODE_AUTO) { strcpy(str, "AUTO"); }
@@ -150,7 +150,6 @@ int main(void) {
         /* USER CODE END WHILE */
 
         /* USER CODE BEGIN 3 */
-        DRV_Oled_DrawFrame(oled);
     }
     /* USER CODE END 3 */
 }
