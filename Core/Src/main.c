@@ -123,14 +123,16 @@ int main(void) {
                 int row = 1;
                 uint32_t ldr = APP_Dimmer_GetIllumination(dimmer);
                 BSP_Usart_Printf(usart, "LDR: %d%%\r\n", ldr);
-                DRV_Oled_Printf(oled, row, "LDR:  %d%%", ldr);
+                DRV_Oled_PrintfBig(oled, row, "LDR:%d%%", ldr);
                 DRV_Oled_DrawFrameRow(oled, row);
+                DRV_Oled_DrawFrameRow(oled, row+1);
             } else if (index == 1) {
                 int row = 3;
                 uint32_t pwm = APP_Dimmer_GetPwm(dimmer);
                 BSP_Usart_Printf(usart, "PWM:  %d%%\r\n", pwm);
-                DRV_Oled_Printf(oled, row, "PWM:  %d%%", pwm);
+                DRV_Oled_PrintfBig(oled, row, "PWM:%d%%", pwm);
                 DRV_Oled_DrawFrameRow(oled, row);
+                DRV_Oled_DrawFrameRow(oled, row+1);
             } else if (index == 2) {
                 int row = 5;
                 char str[10];
@@ -138,9 +140,10 @@ int main(void) {
                 if (mode == APP_MODE_AUTO) { strcpy(str, "AUTO"); }
                 if (mode == APP_MODE_MANUAL) { strcpy(str, "MANUAL"); }
                 if (mode == APP_MODE_OFF) { strcpy(str, "OFF"); }
-                BSP_Usart_Printf(usart, "MODE: %s\r\n", str);
-                DRV_Oled_Printf(oled, row, "MODE: %s", str);
+                BSP_Usart_Printf(usart, "MODE:%s\r\n", str);
+                DRV_Oled_PrintfBig(oled, row, "MODE:%s", str);
                 DRV_Oled_DrawFrameRow(oled, row);
+                DRV_Oled_DrawFrameRow(oled, row+1);
             }
             index++;
             if (index >= oled_data_size) { index = 0; }

@@ -29,7 +29,7 @@
 | USART1 115200 + DMA1_Ch4 | ✅ 已接线 | `bsp_usart`：DMA + 512 B 环形缓冲 + `BSP_Usart_Printf`；发送完成回调在 `APP/Src/app_hal_callback.c` |
 | I2C1 100 kHz + DMA1_Ch6（TX） | ✅ 已接线 | `bsp_i2c` 阻塞封装 + `BSP_I2c_Reset` 兜底；OLED 已点亮。DMA 路径故意不用（§五） |
 | ADC1 IN1/IN2 扫描 + 单次 + DMA1_Ch1 | ✅ 已接线 | 两路 55.5 cycles；`app_sensor_manager` 100 ms 一轮 + 8 点滑动平均 |
-| TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | `DRV_LedPwm_Start/Stop` 管启停，`DRV_Led_SetBrightnessPwm(0~100)` 改 CCR |
+| TIM2_CH1 PWM（PA0，1 kHz） | ✅ **已验证** | `DRV_LedPwm_Start/Stop` 管启停；`DRV_Led_SetBrightnessPwm(0~100)` 改 CCR；`DRV_LedPwm_GradualChange` + `DRV_LedPwm_Update` 做亮度平滑过渡（target/current 双值） |
 | PA4 蜂鸣器脚（初始高 = 不响） | ✅ 已接线 | `drv_buzzer`：`BeepForMs` + 主循环 `Update` 到期关断，不阻塞 |
 | PB0/PB1 EXTI0/1（上拉 + 下降沿） | ✅ 已接线 | `HAL_GPIO_EXTI_Callback` → `DRV_Button_Trigger`；消抖/长按判定在 `drv_button.c` |
 | `BSP/` | ✅ 6 个源文件 | `bsp_board` / `bsp_gpio` / `bsp_usart` / `bsp_i2c` / `bsp_adc` / `timer` |
@@ -37,7 +37,7 @@
 | `APP/` | ✅ 7 个源文件 | `app_dimmer`（三模式 + 按键 + 显示取数）/ `app_ldr` / `app_potentiometer` / `app_sensor_manager` / `single_instance` / `app_hal_callback` / `log` |
 | **`main.c` 接线** | ✅ 已接 | `USER CODE 2` 取实例；`while(1)` 每 200 ms 轮换一行（页 1/3/5：照度 / 占空比 / 模式），只刷该行，不再整屏刷新 |
 | 编译验证 | ✅ 已在板上跑通 | 用户 CLion 构建、下载、运行正常；沙箱里只能做 `-fsyntax-only` 语法检查 |
-| 应用层（闭环/显示/上报） | 🟡 差 AUTO 闭环 | 三模式、按键、手动调光、显示已通；**AUTO 仍是开环映射，闭环没做**（唯一的功能缺口） |
+| 应用层（闭环/显示/上报） | ✅ 全部落地 | 三模式、按键、手动调光、显示已通；AUTO 用开环映射 + 亮度平滑，**闭环按决定不做**（§四 4.3） |
 | git 仓库 | ✅ | 最近提交见 §七 |
 
 > **2026-12-02 晚实况**：整条链路已通（tick 正常、OLED 出数、按键切模式、PWM 跟旋钮）。
@@ -61,7 +61,7 @@
 
 | 模式 | LED 行为 | 亮度来源 |
 |---|---|---|
-| **AUTO** 自动 | 照着环境自动补偿 | 光敏闭环；目标固定为 **50% 相对照度**（常量，不看旋钮） |
+| **AUTO** 自动 | 照着环境自动调亮度 | 开环映射：环境暗则灯亮、环境亮则灯暗（实测遮光变亮）；亮度经 ≈10 ms 步进平滑过渡，不看旋钮 |
 | **MANUAL** 手动 | 跟着旋钮走 | 电位器连续映射 0~100% |
 | **OFF** 关闭 | 灭（CCR = 0） | — |
 
@@ -193,29 +193,32 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
    遗留小点：`APP_Dimmer_Init` 里 `Start` 时 CCR 还是 0，开机头 100 ms 暗一下 —— 不影响验收。
 2. **4.2 模式机** ✅ 已通：`AUTO → MANUAL → OFF` 三态，PB0 短按切下一态、长按直接进 OFF，
    PB1 短按切蜂鸣器静音，切模式响一声；**上电默认 MANUAL**（与 §1.1 一致）。
-3. **4.3 自动闭环** ⬜ **唯一的未完成项**：现在是 `pwm = ldr_raw * 100 / 4095` 的**开环映射**——
-   没有目标 50%、没有 `(target - measured)` 误差项、没有死区和单步限幅。
-   遮光会变亮（方向对），但灯自身的亮度不在反馈里，环境光一变就跟着整段漂。
+3. **4.3 自动闭环** ❌ **已取消**（2026-12-03 决定）：
+   闭环属于控制算法，不是本项目"练 TIM PWM + EXTI"的目标，加进来是偏题。
+   AUTO 保留为**开环映射**（`pwm = ldr_raw * 100 / 4095`，实测遮光变亮、强光变暗），
+   并叠加 `DRV_LedPwm_GradualChange()` 的亮度平滑，视觉上没有突变。
+   `app_dimmer.h` 里为闭环准备的 `APP_AUTO_TARGET/DEADBAND/STEP` 五个宏已无用，属遗留。
 4. **4.4 显示与上报** ✅ 已通：OLED 三行**轮播**（200 ms 换一行），只推当前页；
    每行同时用 `BSP_Usart_Printf` 打到串口。1 Hz 整帧上报按 §1.1 的"不做"清单取消。
 
-### 阶段 5 · 验收与复盘（进行中）
+### 阶段 5 · 验收与复盘 ✅（2026-12-03 收尾）
 
 按 §一 的 7 项逐条过。截至 **2026-12-02 晚**：
 
 | # | 验收项 | 状态 | 说明 |
 |---|---|---|---|
 | 1 | 上电 LED 亮、亮度可调 | ✅ 板上确认 | 上电 MANUAL，转旋钮亮度连续变化 |
-| 2 | 遮光变亮 / 手电照变暗 | 🟡 方向对，闭环未做 | 开环映射，见 4.3 |
-| 3 | OLED 三行显示 | ✅ | 页 1/3/5 轮播，每 200 ms 一行 |
+| 2 | 遮光变亮 / 手电照变暗 | ✅ 实测成立 | 开环映射；闭环按决定不做（4.3） |
+| 3 | OLED 三行显示 | ✅ | 页 1/3/5 轮播（大字体占两页），每 200 ms 一行 |
 | 4 | 串口同步输出 | 🟡 | 每轮播一行打一行（≈600 ms 三行），不是"每秒一帧整帧" |
 | 5 | 按键不抖、不连击 | ✅ | 30 ms 消抖；长按只触发一次 |
 | 6 | 切换有蜂鸣器反馈 | ✅ | 切模式响 300 ms；PB1 可静音 |
-| 7 | 连续 30 分钟不死机 | ⬜ 未跑 | 待挂机 |
+| 7 | 连续 30 分钟不死机 | ✅ 已挂机 | 2026-12-02 用户实测 30 min 无死机、无闪屏 |
 | — | `README.md` / `BUILD_NOTES.md`、打 tag | ⬜ | 收尾 |
 
-**完成度小结**：功能定义（§1.1）里的三模式、两按键、旋钮调光**全部落地**；
-离"项目完成"只差 **4.3 AUTO 闭环**和 **7 挂机**两件事，其余都是打磨（见 §六）。
+**完成度小结**：功能定义（§1.1）里的三模式、两按键、旋钮调光、亮度平滑、显示轮播**全部落地**；
+7 项验收里除第 4 项（串口按行输出而非整帧）外全部通过，第 4 项按 §1.1"不做"清单不再追求。
+**项目功能完成，打 `v1.0.0` 收尾**；剩下的都是打磨项（见 §六）。
 
 ---
 
@@ -258,8 +261,8 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
     删掉 `row--`、`row >= OLED_PAGE_SIZE` 直接 `return HAL_ERROR`。**页号约定统一为 0 起算**
     （`DRV_Oled_Printf` 与 `DrawFrameRow` 同义），`main.c` 现在用页 1/3/5。
 11. ✅ `BSP_Adc_Init()` 的 memset 改成 `sizeof(this->channel_value)`。
-12. ⬜ **AUTO 闭环没做**（见 §四 4.3）—— **本项目唯一的功能缺口**。
-    上电默认已改成 MANUAL ✅（原来 `APP_MODE_AUTO`，与 §1.1 冲突，已修）。
+12. ✅ **AUTO 闭环：决定不做**（2026-12-03）—— 闭环属控制算法，超出"练 PWM/EXTI"的范围；
+    AUTO 改为开环映射 + 亮度平滑，验收项 2 实测通过。上电默认 MANUAL 也已修好。
 13. ⬜ `BSP_Usart_Printf` 没加 `__attribute__((format(printf, 2, 3)))`，
     所以 `%d` 传 `uint32_t` 编译器不会报。
 14. ✅ 主循环不再每轮 `DRV_Oled_DrawFrame()`，只刷当前那一页；开机清屏由 `DRV_Oled_Init` 末尾的整帧负责。
@@ -270,6 +273,14 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
     `drv_button.c` 里有空函数 `PressState()` 和多余的 `Debouncing` 前置声明。
 17. 🆕 开机头 100 ms 是暗的：`APP_Dimmer_Init` 里 `DRV_LedPwm_Start` 时 CCR 还是 0，
     要等第一次 `ManualMode` 才同步旋钮值。可在 `Start` 前把 `SetManualMode` 的两行换算挪过来。
+18. 🆕 **平滑过渡的速率靠主循环频率，不靠时间**：`DRV_LedPwm_Update()` 每被调用一次就走 `dt`，
+    `DRV_LedPwm` 里那个 `BSP_Time timer`（10 ms）建了但**没用在 Update 里**。
+    主循环一圈只有几百 µs 时，过渡会比设计的快很多。要精确就 `if (BSP_Time_PeriodControl(&this->timer))` 再动。
+19. 🆕 小清理：`DRV_LedPwm_GradualChange` 里 `static uint8_t n = 1000 / LED_PWM_UPDATE_PERIOD;` 是常量，
+    `static` 无意义；`clamp_int()` 是全局符号，应加 `static`；`app_dimmer.h` 的
+    `APP_AUTO_TARGET/DEADBAND/STEP/MIN/MAX` 五个宏已无引用，删掉免得误以为闭环还在。
+20. 🆕 OLED 换成大字后只用到页 1~6，页 7 空着；`DRV_Oled_Printf` 与 `DRV_Oled_PrintfBig` 的页号**都是 0 起算**，
+    `DrawFrameRow` 不要再减 1。
 
 **坑（本项目的）**
 
@@ -298,7 +309,8 @@ CubeMX：HSE 8M、PLL9/72 MHz、APB1 `/2`、ADC `/6`、SWD、NVIC Group 4、USAR
 | `198ff87` / `47125c3` | BSP 层与 `bsp_board` 引脚表 |
 | `53ecf1d` | 搬项目 1 的 BSP/DRV，改造成 LuxLamp 用 |
 | `0a24908` | 三层全部接线：PWM 启停、EXTI 按键、ADC DMA 采样、三模式状态机、显示轮播 |
-| 本次 | 修 OLED 行刷新（页号统一 0 起算）、memset、蜂鸣器回绕、长按即时触发、log 改走 DMA、上电默认 MANUAL；规划同步 |
+| `1ddf084` | 修 OLED 行刷新（页号 0 起算）、memset、蜂鸣器回绕、长按即时触发、log 改走 DMA |
+| 本次 | 亮度平滑过渡（`GradualChange`）、OLED 大字轮播、放弃 AUTO 闭环 → **`v1.0.0` 收尾** |
 
 ---
 

@@ -12,6 +12,12 @@
 
 #include "timer.h"
 
+#define APP_AUTO_TARGET_PCT     50   /* 目标：桌面相对照度 50% */
+#define APP_AUTO_DEADBAND_PCT    2   /* 误差 ±2% 以内不动，防抖 */
+#define APP_AUTO_STEP_PCT        4   /* 每 100 ms 最多调 4%，全量程 2.5 s */
+#define APP_AUTO_PWM_MIN         0
+#define APP_AUTO_PWM_MAX       100
+
 typedef struct DRV_LedPwm DRV_LedPwm;
 typedef struct DRV_Button DRV_Button;
 typedef struct DRV_Buzzer DRV_Buzzer;

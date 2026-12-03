@@ -13,7 +13,6 @@
 #include "tim.h"
 
 static void BeepOnce(APP_Dimmer* this);
-
 static void BuzzerSwitchState(APP_Dimmer* this);
 
 void APP_Dimmer_Init(APP_Dimmer* this, APP_SensorManager* sensor_manager, DRV_LedPwm* led, DRV_Buzzer* buzzer,
@@ -32,6 +31,7 @@ void APP_Dimmer_Init(APP_Dimmer* this, APP_SensorManager* sensor_manager, DRV_Le
 void APP_Dimmer_Update(APP_Dimmer* this) {
     DRV_Buzzer_Update(this->buzzer);
     APP_SensorManager_Update(this->sensor_manager);
+    DRV_LedPwm_Update(this->led);
     if (this->mode == APP_MODE_AUTO) { APP_Dimmer_AutoMode(this); }
     if (this->mode == APP_MODE_MANUAL) { APP_Dimmer_ManualMode(this); }
     if (this->mode == APP_MODE_OFF) { APP_Dimmer_OffMode(this); }
@@ -61,14 +61,14 @@ void APP_Dimmer_AutoMode(APP_Dimmer* this) {
     if (!BSP_Time_PeriodControl(&this->time)) { return; }
 
     this->pwm = (uint8_t) ((float) APP_SensorManager_GetLdrRaw(this->sensor_manager) * 100.f / APP_LDR_ADC_FULL_SCALE);
-    DRV_Led_SetBrightnessPwm(this->led, this->pwm);
+    DRV_LedPwm_GradualChange(this->led, this->pwm);
 }
 
 // ------------  ManualMode  --------------
 void APP_Dimmer_SetManualMode(APP_Dimmer* this) {
     this->mode = APP_MODE_MANUAL;
     this->pwm = (uint8_t) ((float) APP_SensorManager_GetPotRaw(this->sensor_manager) * 100.f / APP_POT_ADC_FULL_SCALE);
-    DRV_Led_SetBrightnessPwm(this->led, this->pwm);
+    DRV_LedPwm_GradualChange(this->led, this->pwm);
     DRV_LedPwm_Start(this->led);
     BeepOnce(this);
 }
@@ -90,7 +90,7 @@ void APP_Dimmer_ManualMode(APP_Dimmer* this) {
 
     if (!BSP_Time_PeriodControl(&this->time)) { return; }
     this->pwm = (uint8_t) ((float) APP_SensorManager_GetPotRaw(this->sensor_manager) * 100.f / APP_POT_ADC_FULL_SCALE);
-    DRV_Led_SetBrightnessPwm(this->led, this->pwm);
+    DRV_LedPwm_GradualChange(this->led, this->pwm);
 }
 
 // ------------  OffMode  --------------
@@ -117,7 +117,7 @@ uint32_t APP_Dimmer_GetIllumination(APP_Dimmer* this) {
 }
 
 uint32_t APP_Dimmer_GetPwm(APP_Dimmer* this) {
-    return this->pwm;
+    return DRV_LedPwm_GetCurrentPwm(this->led);
 }
 
 APP_ModeState APP_Dimmer_GetMode(APP_Dimmer* this) {
